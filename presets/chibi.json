@@ -1,0 +1,20 @@
+{
+  "name": "chibi",
+  "label": "デフォルメ",
+  "order": 10,
+  "params": {
+    "height": 1.0,
+    "head_size": 1.45,
+    "head_width": 1.05,
+    "neck_length": 0.6,
+    "torso_length": 0.78,
+    "shoulder_width": 0.85,
+    "bust_size": 0.4,
+    "arm_length": 0.68,
+    "arm_thickness": 1.15,
+    "hand_size": 1.15,
+    "leg_length": 0.55,
+    "calf_thickness": 1.1,
+    "foot_size": 1.15
+  }
+}

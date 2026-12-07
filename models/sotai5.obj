@@ -1,6 +1,6 @@
-# 5-heads sotai base body (metres, Y up, facing +Z)
+# sotai base body (metres, Y up, facing +Z)
 mtllib sotai5.mtl
-o Sotai5
+o sotai5
 v 0.08130 0.72764 0.11890
 v 0.12580 0.72764 0.10707
 v 0.12469 0.77439 0.10558

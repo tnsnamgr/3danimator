@@ -1,0 +1,18 @@
+{
+  "name": "child",
+  "label": "こども",
+  "order": 20,
+  "params": {
+    "height": 1.15,
+    "head_size": 1.2,
+    "torso_length": 0.92,
+    "shoulder_width": 0.9,
+    "bust_size": 0.0,
+    "waist_width": 1.05,
+    "hip_width": 0.84,
+    "hip_depth": 0.8,
+    "arm_length": 0.85,
+    "leg_length": 0.78,
+    "thigh_thickness": 0.75
+  }
+}

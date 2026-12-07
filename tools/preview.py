@@ -3,7 +3,9 @@
 sheet: orthographic front / side / back views with 2-tone toon shading, laid
 out like the reference image.
 
-    python3 tools/preview.py [out.png] [--ref reference.png] [--pose name]
+    python3 tools/preview.py [out.png] [--ref reference.png] [--pose name] [--turn]
+                             [--preset file.json] [--set key=value ...]
+    python3 tools/preview.py out.png --sheet presets/a.json presets/b.json ...
 """
 import math
 import os
@@ -148,7 +150,7 @@ POSES = {
 
 
 def pose_mesh(buf, pose):
-    bw = B.bone_world_px()
+    bw = {b[0]: buf['bones_px'][i] for i, b in enumerate(B.BONES)}
     world = {}
     for nm, parent, _ in B.BONES:
         R = np.eye(4)
@@ -201,12 +203,54 @@ def compare(img, fg, ref_path, S):
     return blend.astype(np.uint8), diff.astype(np.uint8), iou
 
 
+def sheet(m, buf, lit, shd, presets, out, S=2, pose='rest'):
+    """front and 3/4 view of several characters side by side, at their relative heights"""
+    ids = tri_shell_ids(m, buf)
+    cells = []
+    for name, values in presets:
+        b = B.reshape(m, buf, values, warn=None)
+        rel = b['scale'] / B.SCALE                      # size relative to the default model
+        b = dict(b, position_px=b['position_px'] * rel, bones_px=b['bones_px'] * rel)
+        pos, nrm = (b['position_px'], b['normal'].astype(float)) if pose == 'rest' else pose_mesh(b, pose_for(b, pose))
+        img, _ = render(b, lit, shd, S, views=[('yaw', 0, 150), ('yaw', 40, 420)], pos=pos, nrm=nrm,
+                        tri_ids=ids, size=1000)
+        cells.append(img[:, :600 * S])
+    img = np.concatenate(cells, axis=1)
+    rows = np.nonzero((img < 250).any(axis=(1, 2)))[0]
+    img = img[max(rows.min() - 20 * S, 0):min(rows.max() + 20 * S, img.shape[0])]
+    Image.fromarray(img).save(out)
+    print('wrote', out)
+
+
+def pose_for(buf, name):
+    """The named pose; the T-pose allows for arms a reshaped body already holds out."""
+    pose = dict(POSES[name])
+    out = buf['info'].get('arm_spread_deg', 0.0)
+    if name == 'tpose' and out:
+        for bone, sign in (('LeftUpperArm', 1), ('RightUpperArm', -1)):
+            pose[bone] = ((0, 0, 1), sign * (80 - out))
+    return pose
+
+
+USAGE = """usage: preview.py [OUT.png] [options]
+
+  --pose rest|tpose|walk|sit   pose the skinned mesh
+  --turn                       also write OUT_turn.png (four oblique views)
+  --ref IMAGE                  compare the silhouette with a reference sheet
+  --scale N                    supersampling factor (default 2)
+  --preset FILE                reshape with a preset JSON
+  --set KEY=VALUE              reshape with one parameter (repeatable)
+  --sheet FILE...              line up several presets in one image (last option)"""
+
+
 def main(argv):
     out = 'preview.png'
     ref = None
     pose = 'rest'
     S = 2
     turn = False
+    values = {}
+    sheet_files = None
     args = list(argv)
     while args:
         a = args.pop(0)
@@ -218,13 +262,29 @@ def main(argv):
             S = int(args.pop(0))
         elif a == '--turn':
             turn = True
+        elif a == '--preset':
+            values.update(B.read_preset(args.pop(0))[1])
+        elif a == '--set':
+            values.update(B.parse_sets([args.pop(0)]))
+        elif a == '--sheet':
+            sheet_files, args = args, []
+        elif a in ('-h', '--help'):
+            print(USAGE)
+            return
+        elif a.startswith('-'):
+            sys.exit('unknown option %s\n%s' % (a, USAGE))
         else:
             out = a
     m, buf, lit, shd = B.generate()
+    if sheet_files is not None:
+        sheet(m, buf, lit, shd, [B.read_preset(f) for f in sheet_files], out, S, pose)
+        return
+    if values:
+        buf = B.reshape(m, buf, values)
     ids = tri_shell_ids(m, buf)
     pos = nrm = None
     if pose != 'rest':
-        pos, nrm = pose_mesh(buf, POSES[pose])
+        pos, nrm = pose_mesh(buf, pose_for(buf, pose))
     img, fg = render(buf, lit, shd, S, pos=pos, nrm=nrm, tri_ids=ids)
     Image.fromarray(img).save(out)
     print('wrote', out)

@@ -1,0 +1,26 @@
+{
+  "name": "athlete",
+  "label": "がっしり",
+  "order": 50,
+  "params": {
+    "height": 1.75,
+    "head_size": 0.8,
+    "neck_length": 1.5,
+    "neck_width": 2.3,
+    "torso_length": 1.08,
+    "shoulder_width": 1.42,
+    "chest_width": 1.25,
+    "bust_size": 0.0,
+    "waist_width": 1.2,
+    "hip_width": 0.86,
+    "hip_depth": 0.8,
+    "body_depth": 1.1,
+    "arm_length": 1.12,
+    "arm_thickness": 1.5,
+    "hand_size": 1.25,
+    "leg_length": 1.18,
+    "thigh_thickness": 0.8,
+    "calf_thickness": 1.15,
+    "foot_size": 1.2
+  }
+}

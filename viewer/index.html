@@ -8,7 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
-/* layout: a control rail beside a full-height 3D stage; the rail drops under the stage on phones */
+/* layout: a rail of body-shape sliders beside a full-height 3D stage with a floating
+   view/pose bar; the rail drops under the stage on phones */
 :root {
   --stage: #f4f7f9;
   --panel: #ffffff;
@@ -52,17 +53,22 @@ body {
   font-size: 14px;
   line-height: 1.5;
   display: grid;
-  grid-template-columns: 296px minmax(0, 1fr);
+  grid-template-columns: 320px minmax(0, 1fr);
 }
+button, input, textarea { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, summary:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+
+/* ---- rail ---- */
 #rail {
   background: var(--panel);
   border-right: 1px solid var(--rule);
-  padding: 20px 18px 16px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  overflow-y: auto;
+  min-height: 0;
 }
+#rail-scroll { overflow-y: auto; padding: 20px 18px 8px; display: flex; flex-direction: column; gap: 16px; flex: 1; min-height: 0; }
 h1 {
   font-family: var(--display);
   font-weight: 800;
@@ -75,37 +81,50 @@ h1 {
 dl.spec {
   margin: 0;
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 14px;
-  padding: 12px 0;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px 10px;
+  padding: 10px 0;
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
   font-variant-numeric: tabular-nums;
 }
-dl.spec dt { color: var(--muted); }
-dl.spec dd { margin: 0; text-align: right; font-weight: 500; }
-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-legend { padding: 0; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: 0.06em; }
-.seg { display: flex; flex-wrap: wrap; gap: 6px; }
-.seg button {
-  flex: 1 1 auto;
-  font: inherit;
+dl.spec div { display: flex; flex-direction: column; }
+dl.spec dt { color: var(--muted); font-size: 12px; }
+dl.spec dd { margin: 0; font-weight: 700; font-size: 15px; }
+.cap { margin: 0 0 6px; font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: 0.06em; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip, .seg button, .btn {
   font-weight: 500;
-  color: var(--ink);
   background: transparent;
   border: 1px solid var(--rule);
   border-radius: 7px;
-  padding: 6px 10px;
+  padding: 5px 10px;
   cursor: pointer;
 }
-.seg button:hover { border-color: var(--accent); }
-.seg button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
-.checks label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
-.checks label.wide { grid-column: 1 / -1; }
-.checks input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.hint { margin: auto 0 0; color: var(--muted); font-size: 12px; }
+.chip:hover, .seg button:hover, .btn:hover { border-color: var(--accent); }
+.chip[aria-pressed="true"], .seg button[aria-pressed="true"] {
+  background: var(--accent); border-color: var(--accent); color: var(--accent-ink);
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+#groups { display: flex; flex-direction: column; }
+#groups details { border-top: 1px solid var(--rule); }
+#groups summary {
+  cursor: pointer; padding: 9px 0; font-weight: 700; list-style: none;
+  display: flex; justify-content: space-between; align-items: center;
+}
+#groups summary::-webkit-details-marker { display: none; }
+#groups summary::after { content: "＋"; color: var(--muted); font-weight: 400; }
+#groups details[open] summary::after { content: "－"; }
+.param { padding: 0 0 10px; }
+.param label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.param output { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.param.changed output { color: var(--accent); font-weight: 700; }
+.param input[type="range"] { width: 100%; margin: 3px 0 0; accent-color: var(--accent); display: block; }
+#rail-foot { padding: 10px 18px 14px; border-top: 1px solid var(--rule); display: flex; gap: 8px; flex-wrap: wrap; }
+#rail-foot .btn { flex: 1 1 auto; }
+.noshape #shape-ui, .noshape #rail-foot { display: none; }
+
+/* ---- stage ---- */
 #stage { position: relative; min-height: 0; overflow: hidden; }
 #stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 #labels { position: absolute; inset: 0; pointer-events: none; }
@@ -121,69 +140,143 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   max-width: min(420px, 80%); text-align: center; color: var(--muted);
 }
+#bar {
+  position: absolute; top: 12px; left: 12px; right: 12px;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start;
+  pointer-events: none;
+}
+#bar > * { pointer-events: auto; }
+.seg { display: flex; background: var(--panel); border: 1px solid var(--rule); border-radius: 9px; padding: 3px; gap: 2px; }
+.seg button { border-color: transparent; padding: 4px 10px; white-space: nowrap; }
+#opts { margin-left: auto; position: relative; }
+#opts summary {
+  list-style: none; cursor: pointer; background: var(--panel); border: 1px solid var(--rule);
+  border-radius: 9px; padding: 7px 12px; font-weight: 500;
+}
+#opts summary::-webkit-details-marker { display: none; }
+#opts .checks {
+  position: absolute; right: 0; top: calc(100% + 6px); width: 190px;
+  background: var(--panel); border: 1px solid var(--rule); border-radius: 9px; padding: 10px 12px;
+  display: grid; gap: 7px;
+}
+.checks label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.checks input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+.hint {
+  position: absolute; left: 14px; bottom: 10px; margin: 0; color: var(--muted); font-size: 12px;
+  pointer-events: none;
+}
+
+/* ---- export dialog ---- */
+dialog {
+  border: 1px solid var(--rule); border-radius: 12px; background: var(--panel); color: var(--ink);
+  padding: 20px; width: min(560px, calc(100vw - 32px));
+}
+dialog::backdrop { background: rgb(10 16 24 / 0.45); }
+dialog h2 { font-family: var(--display); font-size: 18px; margin: 0 0 10px; }
+dialog h3 { font-size: 13px; margin: 16px 0 4px; padding-top: 14px; border-top: 1px solid var(--rule); }
+dialog p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+dialog .save { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+dialog .save label { font-weight: 700; font-size: 13px; }
+dialog .save input {
+  flex: 1 1 140px; min-width: 0; background: var(--stage); border: 1px solid var(--rule);
+  border-radius: 7px; padding: 5px 9px;
+}
+.btn:disabled { opacity: 0.5; cursor: default; }
+.btn:disabled:hover { border-color: var(--rule); }
+dialog textarea {
+  width: 100%; height: 150px; resize: vertical; background: var(--stage); border: 1px solid var(--rule);
+  border-radius: 8px; padding: 10px; font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12.5px;
+}
+dialog code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+dialog .row { display: flex; gap: 8px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+dialog .row span { color: var(--muted); font-size: 12px; margin-right: auto; }
+
 @media (max-width: 760px) {
-  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 56%) minmax(0, 44%); }
+  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 54%) minmax(0, 46%); }
   #stage { order: -1; }
-  #rail { border-right: 0; border-top: 1px solid var(--rule); padding: 14px 16px; gap: 14px; }
+  #rail { border-right: 0; border-top: 1px solid var(--rule); }
+  #rail-scroll { padding: 14px 16px 6px; gap: 12px; }
   h1 { font-size: 19px; }
-  .hint { margin-top: 0; }
+  .hint { display: none; }
+  #bar { top: 8px; left: 8px; right: 8px; gap: 6px; }
+  .seg button { padding: 4px 7px; font-size: 13px; }
 }
 </style>
 </head>
-<body>
+<body class="noshape">
 <aside id="rail">
-  <header>
-    <h1>5頭身素体モデル</h1>
-    <p class="lede">下半身がむっちりとした5頭身の素体。関節・ガイド線入りテクスチャとボーン付き。</p>
-  </header>
-  <dl class="spec">
-    <dt>身長</dt><dd id="s-height">150 cm</dd>
-    <dt>頭身</dt><dd id="s-heads">5頭身</dd>
-    <dt>ポリゴン</dt><dd id="s-tris">–</dd>
-    <dt>頂点</dt><dd id="s-verts">–</dd>
-    <dt>ボーン</dt><dd id="s-bones">–</dd>
-  </dl>
-  <fieldset>
-    <legend>視点</legend>
-    <div class="seg" id="g-view">
+  <div id="rail-scroll">
+    <header>
+      <h1>5頭身素体モデル</h1>
+      <p class="lede">手足の長さ・胸・肩幅などをスライダーで変えて、好きな体型の素体を作り、ファイルに書き出せます。</p>
+    </header>
+    <dl class="spec">
+      <div><dt>身長</dt><dd id="s-height">150 cm</dd></div>
+      <div><dt>頭身</dt><dd id="s-heads">–</dd></div>
+      <div><dt>ポリゴン</dt><dd id="s-tris">–</dd></div>
+    </dl>
+    <div id="shape-ui">
+      <p class="cap">プリセット</p>
+      <div class="chips" id="presets"></div>
+      <p class="cap" style="margin-top:16px">体型パラメータ</p>
+      <div id="groups"></div>
+    </div>
+  </div>
+  <div id="rail-foot">
+    <button type="button" class="btn" id="b-reset">リセット</button>
+    <button type="button" class="btn" id="b-random">ランダム</button>
+    <button type="button" class="btn primary" id="b-export">モデルを書き出す</button>
+  </div>
+</aside>
+<main id="stage">
+  <div id="labels" aria-hidden="true"></div>
+  <p id="status">モデルを読み込んでいます…</p>
+  <div id="bar">
+    <div class="seg" id="g-view" role="group" aria-label="視点">
       <button type="button" data-view="front" aria-pressed="false">正面</button>
       <button type="button" data-view="quarter" aria-pressed="true">斜め</button>
       <button type="button" data-view="side" aria-pressed="false">側面</button>
       <button type="button" data-view="back" aria-pressed="false">背面</button>
     </div>
-  </fieldset>
-  <fieldset>
-    <legend>投影</legend>
-    <div class="seg" id="g-proj">
-      <button type="button" data-proj="persp" aria-pressed="true">透視</button>
-      <button type="button" data-proj="ortho" aria-pressed="false">平行（三面図向き）</button>
-    </div>
-  </fieldset>
-  <fieldset>
-    <legend>ポーズ</legend>
-    <div class="seg" id="g-pose">
+    <div class="seg" id="g-pose" role="group" aria-label="ポーズ">
       <button type="button" data-pose="rest" aria-pressed="true">素立ち</button>
       <button type="button" data-pose="tpose" aria-pressed="false">Tポーズ</button>
       <button type="button" data-pose="walk" aria-pressed="false">歩き</button>
       <button type="button" data-pose="sit" aria-pressed="false">座り</button>
     </div>
-  </fieldset>
-  <fieldset>
-    <legend>表示</legend>
-    <div class="checks">
-      <label><input type="checkbox" id="c-outline" checked> 輪郭線</label>
-      <label><input type="checkbox" id="c-ruler" checked> 頭身ゲージ</label>
-      <label><input type="checkbox" id="c-wire"> ワイヤー</label>
-      <label><input type="checkbox" id="c-bones"> ボーン</label>
-      <label class="wide"><input type="checkbox" id="c-follow"> 光をカメラに追従</label>
-    </div>
-  </fieldset>
-  <p class="hint">ドラッグで回転、ホイール／ピンチで拡大、右ドラッグで移動。</p>
-</aside>
-<main id="stage">
-  <div id="labels" aria-hidden="true"></div>
-  <p id="status">モデルを読み込んでいます…</p>
+    <details id="opts">
+      <summary>表示</summary>
+      <div class="checks">
+        <label><input type="checkbox" id="c-outline" checked> 輪郭線</label>
+        <label><input type="checkbox" id="c-ruler" checked> 頭身ゲージ</label>
+        <label><input type="checkbox" id="c-wire"> ワイヤー</label>
+        <label><input type="checkbox" id="c-bones"> ボーン</label>
+        <label><input type="checkbox" id="c-ortho"> 平行投影（三面図向き）</label>
+        <label><input type="checkbox" id="c-follow"> 光をカメラに追従</label>
+      </div>
+    </details>
+  </div>
+  <p class="hint">ドラッグで回転、ホイール／ピンチで拡大、右ドラッグで移動。スライダーはダブルクリックで元に戻ります。</p>
 </main>
+
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <h2 id="dlg-title">書き出し</h2>
+  <div class="save">
+    <label for="dlg-name">名前</label>
+    <input type="text" id="dlg-name" value="my_character" maxlength="40" spellcheck="false" autocomplete="off">
+    <button type="button" class="btn primary" id="dlg-save">モデルを保存（GLB）</button>
+  </div>
+  <p id="dlg-save-note">いまの体型を、ボーンとテクスチャ入りの GLB ファイルとして保存します。Blender・Unity・Godot などにそのまま読み込めます。</p>
+  <h3>体型の設定（JSON）</h3>
+  <p>貼り付けて「読み込む」を押すと、この体型に戻せます。<code>presets/名前.json</code> として保存し、<code>python3 tools/build_sotai.py --preset presets/名前.json</code> を実行しても同じモデルを出力できます。</p>
+  <textarea id="dlg-text" spellcheck="false" aria-label="体型設定のJSON"></textarea>
+  <div class="row">
+    <span id="dlg-msg" role="status"></span>
+    <button type="button" class="btn" id="dlg-load">読み込む</button>
+    <button type="button" class="btn" id="dlg-copy">コピー</button>
+    <button type="button" class="btn" id="dlg-close">閉じる</button>
+  </div>
+</dialog>
 
 <script type="importmap">
 { "imports": {
@@ -202,6 +295,8 @@ const SHADE_URL = '../models/sotai5_shade.png';
 const stage = document.getElementById('stage');
 const statusEl = document.getElementById('status');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const rad = THREE.MathUtils.degToRad;
+const $ = (id) => document.getElementById(id);
 
 // ---------------------------------------------------------------- loading
 function b64ToBuffer(b64) {
@@ -211,16 +306,30 @@ function b64ToBuffer(b64) {
   return out.buffer;
 }
 
+function packGlb(json, bin) {
+  const js = new TextEncoder().encode(JSON.stringify(json));
+  const jsLen = js.length + ((4 - (js.length % 4)) % 4);
+  const out = new Uint8Array(12 + 8 + jsLen + 8 + bin.length);
+  const dv = new DataView(out.buffer);
+  dv.setUint32(0, 0x46546c67, true); dv.setUint32(4, 2, true); dv.setUint32(8, out.length, true);
+  dv.setUint32(12, jsLen, true); dv.setUint32(16, 0x4e4f534a, true);
+  out.set(js, 20); out.fill(0x20, 20 + js.length, 20 + jsLen);
+  dv.setUint32(20 + jsLen, bin.length, true); dv.setUint32(24 + jsLen, 0x004e4942, true);
+  out.set(bin, 28 + jsLen);
+  return out;
+}
+
 // Pull the embedded base-colour PNG out of the GLB and hand GLTFLoader a
 // texture-free copy, so the image is decoded through an <img> element.
+// `source` keeps the untouched JSON and binary chunk for writing character files.
 function splitGlb(buffer) {
   const dv = new DataView(buffer);
   if (dv.getUint32(0, true) !== 0x46546c67) throw new Error('GLBファイルではありません');
   const jsonLen = dv.getUint32(12, true);
-  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLen)));
-  const binStart = 20 + jsonLen + 8;
-  const binLen = dv.getUint32(20 + jsonLen, true);
-  const bin = new Uint8Array(buffer, binStart, binLen);
+  const text = new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLen));
+  const json = JSON.parse(text);
+  const bin = new Uint8Array(buffer, 20 + jsonLen + 8, dv.getUint32(20 + jsonLen, true));
+  const source = { json: JSON.parse(text), bin };
   let png = null;
   if (json.images && json.images.length) {
     const view = json.bufferViews[json.images[0].bufferView];
@@ -228,17 +337,7 @@ function splitGlb(buffer) {
   }
   delete json.images; delete json.textures; delete json.samplers;
   for (const m of json.materials || []) if (m.pbrMetallicRoughness) delete m.pbrMetallicRoughness.baseColorTexture;
-  let js = new TextEncoder().encode(JSON.stringify(json));
-  const pad = (4 - (js.length % 4)) % 4;
-  const out = new Uint8Array(12 + 8 + js.length + pad + 8 + binLen);
-  const odv = new DataView(out.buffer);
-  odv.setUint32(0, 0x46546c67, true); odv.setUint32(4, 2, true); odv.setUint32(8, out.length, true);
-  odv.setUint32(12, js.length + pad, true); odv.setUint32(16, 0x4e4f534a, true);
-  out.set(js, 20); out.fill(0x20, 20 + js.length, 20 + js.length + pad);
-  const b0 = 20 + js.length + pad;
-  odv.setUint32(b0, binLen, true); odv.setUint32(b0 + 4, 0x004e4942, true);
-  out.set(bin, b0 + 8);
-  return { glb: out.buffer, png };
+  return { glb: packGlb(json, bin).buffer, png, source };
 }
 
 async function imageTexture(src, renderer) {
@@ -316,15 +415,15 @@ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 stage.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 const TARGET = new THREE.Vector3(0, 0.75, 0);
-const persp = new THREE.PerspectiveCamera(26, 1, 0.05, 50);
-const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 50);
+let viewDist = 4.2;
+const persp = new THREE.PerspectiveCamera(26, 1, 0.05, 60);
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 60);
 let camera = persp;
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.copy(TARGET);
 controls.enableDamping = !reduceMotion;
-controls.minDistance = 0.8;
-controls.maxDistance = 9;
-const VIEW_DIST = 4.2;
+controls.minDistance = 0.6;
+controls.maxDistance = 14;
 const VIEWS = {            // azimuth (deg, 0 = front), elevation (deg)
   front: [0, 0], quarter: [32, 6], side: [90, 0], back: [180, 0],
 };
@@ -350,25 +449,39 @@ function resize() {
 function syncOrtho() {
   const w = stage.clientWidth, h = stage.clientHeight || 1;
   const dist = camera.position.distanceTo(controls.target);
-  const halfH = Math.tan(THREE.MathUtils.degToRad(persp.fov / 2)) * dist;
+  const halfH = Math.tan(rad(persp.fov / 2)) * dist;
   ortho.top = halfH; ortho.bottom = -halfH;
   ortho.left = -halfH * w / h; ortho.right = halfH * w / h;
   ortho.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(stage);
 
+// Frame a figure of the given height in the part of the stage below the floating bar.
+const VIEW_FILL = 2 * Math.tan(rad(13)) * 2.8;      // world height seen at the default distance, per unit of body height
+function frameFor(height) {
+  const h = stage.clientHeight || 1;
+  const inset = Math.min(($('bar').offsetHeight + 20) / h, 0.4);     // share of the stage the bar covers
+  const visible = VIEW_FILL * height / (1 - 0.75 * inset);
+  viewDist = visible / (2 * Math.tan(rad(13)));
+  TARGET.set(0, height / 2 + 0.375 * inset * visible, 0);
+}
+
 let camAnim = null;
-function goView(name, instant) {
-  const [az, el] = VIEWS[name];
-  const a = THREE.MathUtils.degToRad(az), e = THREE.MathUtils.degToRad(el);
-  const to = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e))
-    .multiplyScalar(VIEW_DIST).add(TARGET);
+function flyTo(dir, instant) {
+  const to = dir.clone().normalize().multiplyScalar(viewDist).add(TARGET);
   if (instant || reduceMotion) {
     camera.position.copy(to); controls.target.copy(TARGET); camAnim = null;
   } else {
     camAnim = { from: camera.position.clone(), to, tFrom: controls.target.clone(), t: 0 };
   }
 }
+function goView(name, instant) {
+  const [az, el] = VIEWS[name];
+  const a = rad(az), e = rad(el);
+  flyTo(new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)), instant);
+}
+// keep the viewing direction, fit the distance to the current body height
+function reframe() { flyTo(camera.position.clone().sub(controls.target)); }
 function setProjection(kind) {
   const next = kind === 'ortho' ? ortho : persp;
   if (next === camera) return;
@@ -396,35 +509,60 @@ const POSES = {
 };
 const bones = {};
 const poseTarget = {};
+let currentPose = 'rest';
+let spreadDeg = 0;          // how far the body shape swings the arms out of the modelled rest pose
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+// The arm swing belongs to the rest pose, so a pose rotates on top of it: the upper arm gets
+// pose * swing, and bones further down are re-expressed in the swung frame.
 function setPose(name, instant) {
+  currentPose = name;
   const p = POSES[name];
   for (const [bn, bone] of Object.entries(bones)) {
     const q = new THREE.Quaternion();
-    if (p[bn]) q.setFromAxisAngle(new THREE.Vector3(...p[bn][0]).normalize(), THREE.MathUtils.degToRad(p[bn][1]));
+    const arm = /^(Left|Right)(UpperArm|LowerArm|Hand)$/.exec(bn);
+    const sign = arm && arm[1] === 'Left' ? 1 : -1;
+    if (p[bn]) {
+      let deg = p[bn][1];
+      if (name === 'tpose' && arm && arm[2] === 'UpperArm') deg = sign * Math.max(80 - spreadDeg, 0);
+      q.setFromAxisAngle(new THREE.Vector3(...p[bn][0]).normalize(), rad(deg));
+    }
+    if (arm && spreadDeg) {
+      const swing = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, rad(sign * spreadDeg));
+      if (arm[2] === 'UpperArm') q.multiply(swing);
+      else q.premultiply(swing.clone().invert()).multiply(swing);
+    }
     poseTarget[bn] = q;
     if (instant || reduceMotion) bone.quaternion.copy(q);
   }
 }
 
-// ---------------------------------------------------------------- helpers
-const labelsEl = document.getElementById('labels');
+// ---------------------------------------------------------------- head-count gauge
+const labelsEl = $('labels');
 const ruler = new THREE.Group();
-const rulerMarks = [];
-function buildRuler(height, head) {
-  const x = -0.47;
-  const pts = [];
-  pts.push(x, height, 0, x, height - head * 5, 0);
-  for (let i = 0; i <= 5; i++) { const y = height - head * i; pts.push(x - 0.03, y, 0, x + 0.03, y, 0); }
+scene.add(ruler);
+let rulerMarks = [];
+let rulerKey = '';
+function buildRuler(height, head, halfWidth) {
+  const key = [height, head, halfWidth].map((v) => v.toFixed(3)).join();
+  if (key === rulerKey) return;
+  rulerKey = key;
+  for (const c of [...ruler.children]) { c.geometry.dispose(); ruler.remove(c); }
+  labelsEl.replaceChildren();
+  rulerMarks = [];
+  const x = -(halfWidth + 0.2);
+  const tick = 0.03;
+  const count = Math.floor(height / head + 1e-6);
+  const pts = [x, height, 0, x, 0, 0, x - tick, 0, 0, x + tick, 0, 0];
+  for (let i = 0; i <= count; i++) { const y = height - head * i; pts.push(x - tick, y, 0, x + tick, y, 0); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
   ruler.add(new THREE.LineSegments(g, rulerMaterial));
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < count; i++) {
     const el = document.createElement('span');
     el.textContent = String(i + 1);
     labelsEl.append(el);
-    rulerMarks.push({ el, pos: new THREE.Vector3(x - 0.03, height - head * (i + 0.5), 0) });
+    rulerMarks.push({ el, pos: new THREE.Vector3(x - tick, height - head * (i + 0.5), 0) });
   }
-  scene.add(ruler);
 }
 const tmp = new THREE.Vector3();
 function placeLabels() {
@@ -438,8 +576,577 @@ function placeLabels() {
   }
 }
 
+// ---------------------------------------------------------------- body shape
+// The GLB carries one morph target per shape parameter plus, for each target, how far it moves
+// every joint.  The targets are blended here on the CPU (so normals can be rebuilt), the joints
+// are moved to match, and the whole figure is scaled to the requested height.
+let shape = null;
+let root = null;
+
+function initShape(body) {
+  const meta = body.userData.sotai;
+  const geo = body.geometry;
+  const morph = geo.morphAttributes.position || [];
+  geo.morphAttributes = {};                 // blended on the CPU instead
+  delete body.morphTargetInfluences;
+  delete body.morphTargetDictionary;
+  if (!meta || !meta.targets || morph.length !== meta.targets.length) return null;
+
+  const pos = geo.attributes.position, nrm = geo.attributes.normal;
+  const n = pos.count;
+  const base = Float32Array.from(pos.array);
+  const baseNormal = Float32Array.from(nrm.array);
+  const si = geo.attributes.skinIndex.array, sw = geo.attributes.skinWeight.array;
+  const skel = body.skeleton.bones;
+  const nb = skel.length;
+  const boneIndex = Object.fromEntries(skel.map((b, i) => [b.name, i]));
+  const parent = skel.map((b) => (b.parent && b.parent.isBone ? boneIndex[b.parent.name] : -1));
+  const restPos = skel.map((b) => b.position.clone());
+  const jointWorld = new Float64Array(nb * 3);     // joint positions of the default model
+  const placed = new Uint8Array(nb);
+  const place = (j) => {
+    if (placed[j]) return;
+    placed[j] = 1;
+    const p = parent[j], r = restPos[j];
+    if (p >= 0) place(p);
+    jointWorld[j * 3] = r.x + (p < 0 ? 0 : jointWorld[p * 3]);
+    jointWorld[j * 3 + 1] = r.y + (p < 0 ? 0 : jointWorld[p * 3 + 1]);
+    jointWorld[j * 3 + 2] = r.z + (p < 0 ? 0 : jointWorld[p * 3 + 2]);
+  };
+  for (let j = 0; j < nb; j++) place(j);
+
+  // per target: joint offsets, and the part of the vertex motion the joints do not account for
+  const targets = meta.targets.map((t, k) => {
+    const T = new Float32Array(nb * 3);
+    for (const [name, v] of Object.entries(t.bones)) T.set(v, boneIndex[name] * 3);
+    const d = morph[k].array;
+    const local = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      let x = d[i * 3], y = d[i * 3 + 1], z = d[i * 3 + 2];
+      for (let c = 0; c < 4; c++) {
+        const w = sw[i * 4 + c];
+        if (w) { const j = si[i * 4 + c] * 3; x -= w * T[j]; y -= w * T[j + 1]; z -= w * T[j + 2]; }
+      }
+      local[i * 3] = x; local[i * 3 + 1] = y; local[i * 3 + 2] = z;
+    }
+    return { T, local, spread: t.spread || 0 };
+  });
+
+  // normals: every vertex keeps averaging the polygons it averaged in the default shape
+  // (same rule as corner_normals() in tools/build_sotai.py: neighbours within a 62 degree crease)
+  const index = geo.index.array, nt = index.length / 3;
+  const faceOf = meta.tri_face
+    ? new Uint16Array(Uint8Array.from(atob(meta.tri_face), (ch) => ch.charCodeAt(0)).buffer)
+    : Uint16Array.from({ length: nt }, (_, t) => t);
+  const nf = faceOf.reduce((a, f) => Math.max(a, f), 0) + 1;
+  const faceN = new Float32Array(nf * 3);
+  function faceNormals(P) {             // area-weighted, summed over each polygon's triangles
+    faceN.fill(0);
+    for (let t = 0; t < nt; t++) {
+      const a = index[t * 3] * 3, b = index[t * 3 + 1] * 3, c = index[t * 3 + 2] * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+      const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      const f = faceOf[t] * 3;
+      faceN[f] += uy * vz - uz * vy; faceN[f + 1] += uz * vx - ux * vz; faceN[f + 2] += ux * vy - uy * vx;
+    }
+  }
+  faceNormals(base);
+  const unit = new Float32Array(nf * 3);
+  for (let f = 0; f < nf; f++) {
+    const l = Math.hypot(faceN[f * 3], faceN[f * 3 + 1], faceN[f * 3 + 2]) || 1;
+    unit[f * 3] = faceN[f * 3] / l; unit[f * 3 + 1] = faceN[f * 3 + 1] / l; unit[f * 3 + 2] = faceN[f * 3 + 2] / l;
+  }
+  const groupOf = new Int32Array(n);        // vertices split for UVs or creases share a position
+  const groups = new Map();
+  for (let i = 0; i < n; i++) {
+    const key = base[i * 3] + ',' + base[i * 3 + 1] + ',' + base[i * 3 + 2];
+    if (!groups.has(key)) groups.set(key, groups.size);
+    groupOf[i] = groups.get(key);
+  }
+  const groupFaces = Array.from({ length: groups.size }, () => new Set());
+  const ownFaces = Array.from({ length: n }, () => new Set());
+  for (let t = 0; t < nt; t++) for (let c = 0; c < 3; c++) {
+    const v = index[t * 3 + c];
+    groupFaces[groupOf[v]].add(faceOf[t]);
+    ownFaces[v].add(faceOf[t]);
+  }
+  const COS_CREASE = Math.cos(rad(62));
+  const memStart = new Uint32Array(n + 1);
+  const memList = [];
+  for (let i = 0; i < n; i++) {
+    const set = new Set();
+    for (const r of ownFaces[i]) for (const f of groupFaces[groupOf[i]]) {
+      if (unit[r * 3] * unit[f * 3] + unit[r * 3 + 1] * unit[f * 3 + 1] + unit[r * 3 + 2] * unit[f * 3 + 2] >= COS_CREASE) set.add(f);
+    }
+    for (const f of set) memList.push(f);
+    memStart[i + 1] = memList.length;
+  }
+  const members = Uint32Array.from(memList);
+  function vertexNormals(P, N) {        // normals of the surface with vertices at P, written to N
+    faceNormals(P);
+    for (let i = 0; i < n; i++) {
+      let x = 0, y = 0, z = 0;
+      for (let m = memStart[i]; m < memStart[i + 1]; m++) { const f = members[m] * 3; x += faceN[f]; y += faceN[f + 1]; z += faceN[f + 2]; }
+      const l = Math.hypot(x, y, z);
+      if (l > 1e-12) { N[i * 3] = x / l; N[i * 3 + 1] = y / l; N[i * 3 + 2] = z / l; }
+      else { N[i * 3] = baseNormal[i * 3]; N[i * 3 + 1] = baseNormal[i * 3 + 1]; N[i * 3 + 2] = baseNormal[i * 3 + 2]; }
+    }
+  }
+
+  const defaults = Object.fromEntries(meta.params.map((p) => [p.key, p.default]));
+  return {
+    meta, body, n, nb, base, baseNormal, si, sw, skel, parent, restPos, targets, vertexNormals, boneIndex, jointWorld,
+    defaults, values: { ...defaults }, rest: new Float32Array(n * 3), Tsum: new Float32Array(nb * 3),
+    stats: { height: defaults.height, head: 0.29, heads: 5.2, halfWidth: 0.21 },
+  };
+}
+
+function influences(values) {
+  const out = new Float32Array(shape.targets.length);
+  for (const p of shape.meta.params) {
+    if (p.target === undefined) continue;
+    const d = values[p.key] - p.default;
+    if (p.target_neg !== undefined) { out[p.target] = Math.max(d, 0); out[p.target_neg] = Math.max(-d, 0); }
+    else out[p.target] = d;
+  }
+  return out;
+}
+
+function applyShape() {
+  const s = shape;
+  const { n, nb, base, si, sw, rest, Tsum, targets } = s;
+  const infl = influences(s.values);
+  const pos = s.body.geometry.attributes.position, nrm = s.body.geometry.attributes.normal;
+  const P = pos.array, N = nrm.array;
+  P.set(base);
+  Tsum.fill(0);
+  let auto = 0;
+  for (let k = 0; k < targets.length; k++) {
+    const w = infl[k];
+    if (!w) continue;
+    const { T, local, spread } = targets[k];
+    for (let i = 0; i < P.length; i++) P[i] += w * local[i];
+    for (let i = 0; i < Tsum.length; i++) Tsum[i] += w * T[i];
+    auto += w * spread;
+  }
+  // joints
+  for (let j = 0; j < nb; j++) {
+    const p = s.parent[j], b = s.skel[j].position, r = s.restPos[j];
+    b.set(r.x + Tsum[j * 3] - (p < 0 ? 0 : Tsum[p * 3]),
+          r.y + Tsum[j * 3 + 1] - (p < 0 ? 0 : Tsum[p * 3 + 1]),
+          r.z + Tsum[j * 3 + 2] - (p < 0 ? 0 : Tsum[p * 3 + 2]));
+  }
+  // where the skin ends up in the rest pose: used for normals and measurements
+  let ymin = Infinity, ymax = -Infinity, xmax = 0;
+  for (let i = 0; i < n; i++) {
+    let x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
+    for (let c = 0; c < 4; c++) {
+      const w = sw[i * 4 + c];
+      if (w) { const j = si[i * 4 + c] * 3; x += w * Tsum[j]; y += w * Tsum[j + 1]; z += w * Tsum[j + 2]; }
+    }
+    rest[i * 3] = x; rest[i * 3 + 1] = y; rest[i * 3 + 2] = z;
+    if (y < ymin) ymin = y;
+    if (y > ymax) ymax = y;
+    if (x > xmax) xmax = x;
+  }
+  s.vertexNormals(rest, N);
+  pos.needsUpdate = true;
+  nrm.needsUpdate = true;
+
+  // feet on the floor, then scale to the requested height
+  const k = s.values.height / (ymax - ymin);
+  root.scale.setScalar(k);
+  root.position.set(0, -ymin * k, 0);
+  const pr = s.meta.probe;
+  const head = (rest[pr.head_top * 3 + 1] - rest[pr.chin * 3 + 1]) * k;
+  s.stats = { height: s.values.height, head, heads: s.values.height / head, halfWidth: xmax * k };
+
+  const [lo, hi] = s.meta.spread_range;
+  spreadDeg = Math.min(Math.max(s.values.arm_spread + Math.max(auto, 0), lo), hi);
+  setPose(currentPose, true);
+  frameFor(s.values.height);
+  refreshStats();
+  refreshSliders();
+}
+
+function refreshStats() {
+  const st = shape ? shape.stats : null;
+  if (!st) return;
+  $('s-height').textContent = Math.round(st.height * 100) + ' cm';
+  $('s-heads').textContent = st.heads.toFixed(1) + ' 頭身';
+  buildRuler(st.height, st.head, st.halfWidth);
+}
+
+// ---------------------------------------------------------------- shape UI
+const sliders = {};
+function formatValue(p, v) {
+  if (p.unit === 'm') return Math.round(v * 100) + ' cm';
+  if (p.unit === '°') {
+    const extra = spreadDeg - v;
+    return (v > 0 ? '+' : '') + v.toFixed(1) + '°' + (extra > 0.05 ? '（自動 +' + extra.toFixed(1) + '°）' : '');
+  }
+  return Math.round(v * 100) + '%';
+}
+function buildShapeUi() {
+  const groupsEl = $('groups');
+  const byGroup = new Map();
+  for (const p of shape.meta.params) {
+    if (!byGroup.has(p.group)) byGroup.set(p.group, []);
+    byGroup.get(p.group).push(p);
+  }
+  let first = true;
+  for (const [name, params] of byGroup) {
+    const det = document.createElement('details');
+    det.open = first || params.length > 1 && name !== '全体' && window.innerWidth > 760;
+    first = false;
+    const sum = document.createElement('summary');
+    sum.textContent = name;
+    det.append(sum);
+    for (const p of params) {
+      const wrap = document.createElement('div');
+      wrap.className = 'param';
+      const label = document.createElement('label');
+      label.htmlFor = 'p-' + p.key;
+      const nameEl = document.createElement('span');
+      nameEl.textContent = p.label;
+      const out = document.createElement('output');
+      out.htmlFor = 'p-' + p.key;
+      label.append(nameEl, out);
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.id = 'p-' + p.key;
+      input.min = p.min; input.max = p.max; input.step = p.step; input.value = p.default;
+      input.addEventListener('input', () => { shape.values[p.key] = Number(input.value); markPreset(null); applyShape(); });
+      input.addEventListener('dblclick', () => { shape.values[p.key] = p.default; markPreset(null); applyShape(); });
+      wrap.append(label, input);
+      det.append(wrap);
+      sliders[p.key] = { p, input, out, wrap };
+    }
+    groupsEl.append(det);
+  }
+  const presetsEl = $('presets');
+  const all = [{ name: 'default', label: '標準', params: {} }, ...(shape.meta.presets || [])];
+  for (const pre of all) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'chip'; b.textContent = pre.label; b.dataset.preset = pre.name;
+    b.setAttribute('aria-pressed', String(pre.name === 'default'));
+    b.addEventListener('click', () => { setValues(pre.params); markPreset(pre.name); });
+    presetsEl.append(b);
+  }
+  $('b-reset').addEventListener('click', () => { setValues({}); markPreset('default'); });
+  $('b-random').addEventListener('click', () => {
+    const v = {};
+    for (const p of shape.meta.params) {
+      if (p.key === 'height' || p.key === 'arm_spread') continue;
+      // two uniform samples: peaked at the default, reaching the ends of the range only rarely
+      const r = Math.random() + Math.random() - 1;
+      const span = r < 0 ? p.default - p.min : p.max - p.default;
+      v[p.key] = Math.round((p.default + r * span) / p.step) * p.step;
+    }
+    v.height = Math.round((1.2 + Math.random() * 0.6) * 100) / 100;
+    setValues(v);
+    markPreset(null);
+  });
+  document.body.classList.remove('noshape');
+}
+function refreshSliders() {
+  for (const { p, input, out, wrap } of Object.values(sliders)) {
+    const v = shape.values[p.key];
+    if (Number(input.value) !== v) input.value = v;
+    out.textContent = formatValue(p, v);
+    wrap.classList.toggle('changed', Math.abs(v - p.default) > 1e-9);
+  }
+}
+function markPreset(name) {
+  for (const b of document.querySelectorAll('#presets .chip')) b.setAttribute('aria-pressed', String(b.dataset.preset === name));
+}
+function setValues(params) {
+  for (const p of shape.meta.params) {
+    const v = params[p.key];
+    shape.values[p.key] = Number.isFinite(v) ? Math.min(Math.max(v, p.min), p.max) : p.default;
+  }
+  applyShape();
+  reframe();
+}
+function changedValues() {
+  const out = {};
+  for (const p of shape.meta.params) {
+    const v = shape.values[p.key];
+    if (Math.abs(v - p.default) > 1e-9) out[p.key] = Math.round(v * 1000) / 1000;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- character files
+// Writes the current body as its own rigged GLB, the same way tools/build_sotai.py --preset
+// does: shape and arm swing go into the vertices, the joints move with them, and every bone
+// keeps an identity rest rotation.  UVs, weights, indices and the texture are copied as-is.
+let source = null;          // { json, bin } of the loaded GLB
+let shadeBytes = null;      // the shade texture PNG
+
+function bakeShape() {
+  const s = shape, { n, nb, si, sw, rest } = s;
+  const P = Float64Array.from(rest);
+  const J = Float64Array.from(s.jointWorld, (v, i) => v + s.Tsum[i]);
+  if (spreadDeg) {
+    for (const [side, sign] of [['Left', 1], ['Right', -1]]) {
+      const [ua, la, ha] = ['UpperArm', 'LowerArm', 'Hand'].map((b) => s.boneIndex[side + b]);
+      const a = rad(sign * spreadDeg), cos = Math.cos(a), sin = Math.sin(a);
+      const ox = J[ua * 3], oy = J[ua * 3 + 1];
+      for (let i = 0; i < n; i++) {
+        let w = 0;
+        for (let c = 0; c < 4; c++) { const j = si[i * 4 + c]; if (j === ua || j === la || j === ha) w += sw[i * 4 + c]; }
+        if (!w) continue;
+        const x = rest[i * 3] - ox, y = rest[i * 3 + 1] - oy;
+        P[i * 3] += w * (cos * x - sin * y - x);
+        P[i * 3 + 1] += w * (sin * x + cos * y - y);
+      }
+      for (const j of [la, ha]) {
+        const x = J[j * 3] - ox, y = J[j * 3 + 1] - oy;
+        J[j * 3] = ox + cos * x - sin * y;
+        J[j * 3 + 1] = oy + sin * x + cos * y;
+      }
+    }
+  }
+  let ymin = Infinity, ymax = -Infinity;
+  for (let i = 1; i < n * 3; i += 3) { if (P[i] < ymin) ymin = P[i]; if (P[i] > ymax) ymax = P[i]; }
+  const k = s.values.height / (ymax - ymin);              // feet on the floor, then scale to height
+  const position = Float32Array.from(P, (v, i) => (i % 3 === 1 ? v - ymin : v) * k);
+  const joints = Float64Array.from(J, (v, i) => (i % 3 === 1 ? v - ymin : v) * k);
+  const normal = new Float32Array(n * 3);
+  s.vertexNormals(position, normal);
+  const pr = s.meta.probe;
+  const head = position[pr.head_top * 3 + 1] - position[pr.chin * 3 + 1];
+  return { position, normal, joints, height: s.values.height, head };
+}
+
+const TYPE_SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+const COMPONENT_BYTES = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+
+function buildGlb(name) {
+  const baked = bakeShape();
+  const src = source.json, prim = src.meshes[0].primitives[0], skin = src.skins[0];
+  const { n, nb } = shape;
+  const parts = [], views = [], accessors = [];
+  let length = 0;
+  const addView = (bytes, target) => {
+    const view = { buffer: 0, byteOffset: length, byteLength: bytes.byteLength };
+    if (target) view.target = target;
+    parts.push(bytes);
+    views.push(view);
+    length += bytes.byteLength + ((4 - (bytes.byteLength % 4)) % 4);
+    return views.length - 1;
+  };
+  const addAccessor = (acc) => accessors.push(acc) - 1;
+  const copy = (index, target) => {         // an accessor of the loaded file, byte for byte
+    const a = src.accessors[index], v = src.bufferViews[a.bufferView];
+    if (a.sparse || v.byteStride) throw new Error('unsupported accessor layout');
+    const start = (v.byteOffset || 0) + (a.byteOffset || 0);
+    const bytes = source.bin.subarray(start, start + a.count * TYPE_SIZE[a.type] * COMPONENT_BYTES[a.componentType]);
+    return addAccessor({ bufferView: addView(bytes, target), componentType: a.componentType, count: a.count, type: a.type });
+  };
+  const floats = (arr, type, target, extra) => addAccessor({
+    bufferView: addView(new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength), target),
+    componentType: 5126, count: arr.length / TYPE_SIZE[type], type, ...extra });
+
+  const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < n * 3; i++) {
+    const c = i % 3, v = baked.position[i];
+    if (v < min[c]) min[c] = v;
+    if (v > max[c]) max[c] = v;
+  }
+  const aIdx = copy(prim.indices, 34963);
+  const aPos = floats(baked.position, 'VEC3', 34962, { min, max });
+  const aNrm = floats(baked.normal, 'VEC3', 34962);
+  const aUv = copy(prim.attributes.TEXCOORD_0, 34962);
+  const aJoint = copy(prim.attributes.JOINTS_0, 34962);
+  const aWeight = copy(prim.attributes.WEIGHTS_0, 34962);
+  const ibm = new Float32Array(nb * 16);
+  for (let j = 0; j < nb; j++) {
+    ibm[j * 16] = ibm[j * 16 + 5] = ibm[j * 16 + 10] = ibm[j * 16 + 15] = 1;
+    for (let c = 0; c < 3; c++) ibm[j * 16 + 12 + c] = -baked.joints[j * 3 + c];
+  }
+  const aIbm = floats(ibm, 'MAT4');
+  const img = src.bufferViews[src.images[0].bufferView];
+  const vImg = addView(source.bin.subarray(img.byteOffset || 0, (img.byteOffset || 0) + img.byteLength));
+
+  const nodes = JSON.parse(JSON.stringify(src.nodes));
+  skin.joints.forEach((ni, j) => {
+    const p = shape.parent[j];
+    nodes[ni].translation = [0, 1, 2].map((c) => baked.joints[j * 3 + c] - (p < 0 ? 0 : baked.joints[p * 3 + c]));
+  });
+  const round = (v, d) => Math.round(v * 10 ** d) / 10 ** d;
+  for (const ni of src.scenes[0].nodes) {
+    const node = nodes[ni];
+    if (node.mesh === undefined) { node.name = name + '_Armature'; continue; }
+    node.name = name + '_Body';
+    node.extras = { height_m: round(baked.height, 4), heads: round(baked.height / baked.head, 2),
+                    head_height_m: round(baked.head, 4), sotai_params: changedValues() };
+  }
+  const gltf = {
+    asset: { version: '2.0', generator: '3danimator viewer' },
+    scene: 0,
+    scenes: [{ name, nodes: src.scenes[0].nodes }],
+    nodes,
+    meshes: [{ name: name + '_Body', primitives: [{
+      attributes: { POSITION: aPos, NORMAL: aNrm, TEXCOORD_0: aUv, JOINTS_0: aJoint, WEIGHTS_0: aWeight },
+      indices: aIdx, material: 0, mode: 4 }] }],
+    skins: [{ name: name + '_Rig', joints: skin.joints, skeleton: skin.skeleton, inverseBindMatrices: aIbm }],
+    materials: src.materials, textures: src.textures, samplers: src.samplers,
+    images: [{ ...src.images[0], bufferView: vImg }],
+    accessors, bufferViews: views, buffers: [{ byteLength: length }],
+  };
+  const bin = new Uint8Array(length);
+  parts.forEach((bytes, i) => bin.set(bytes, views[i].byteOffset));
+  return packGlb(gltf, bin);
+}
+
+// A ZIP archive without compression: the only container a hosted page may hand over.
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, i) => {
+  let c = i;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function zipStore(files) {                  // [{ name, bytes }]
+  const enc = new TextEncoder(), now = new Date();
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const entries = files.map((f) => ({ name: enc.encode(f.name), bytes: f.bytes, crc: crc32(f.bytes) }));
+  const out = new Uint8Array(entries.reduce((a, e) => a + 76 + 2 * e.name.length + e.bytes.length, 22));
+  const dv = new DataView(out.buffer);
+  let p = 0;
+  const u16 = (v) => { dv.setUint16(p, v, true); p += 2; };
+  const u32 = (v) => { dv.setUint32(p, v, true); p += 4; };
+  const header = (e, central) => {
+    u32(central ? 0x02014b50 : 0x04034b50);
+    if (central) u16(20);                   // made by
+    u16(20); u16(0x0800); u16(0);           // needed version, UTF-8 names, stored
+    u16(time); u16(date); u32(e.crc); u32(e.bytes.length); u32(e.bytes.length);
+    u16(e.name.length); u16(0);
+    if (central) { u16(0); u16(0); u16(0); u32(0); u32(e.offset); }
+    out.set(e.name, p); p += e.name.length;
+  };
+  for (const e of entries) { e.offset = p; header(e, false); out.set(e.bytes, p); p += e.bytes.length; }
+  const dir = p;
+  for (const e of entries) header(e, true);
+  const dirSize = p - dir;
+  u32(0x06054b50); u16(0); u16(0); u16(entries.length); u16(entries.length); u32(dirSize); u32(dir); u16(0);
+  return out;
+}
+
+function fileStem(raw) {
+  const stem = String(raw || '').normalize('NFC').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, '')
+    .trim().replace(/\s+/g, '_').replace(/^[._]+|[._]+$/g, '').slice(0, 40);
+  return stem || 'my_character';
+}
+function settingsJson(name) {
+  return JSON.stringify({ name, params: changedValues() }, null, 2);
+}
+function buildZip(name) {
+  return zipStore([
+    { name: name + '.glb', bytes: buildGlb(name) },
+    { name: name + '.json', bytes: new TextEncoder().encode(settingsJson(name) + '\n') },
+    { name: 'sotai5_shade.png', bytes: shadeBytes },
+  ]);
+}
+
+// Inside a host frame (a published artifact) a page cannot start a download itself;
+// the host's downloads capability saves the file instead, and it takes a ZIP but not a GLB.
+const framed = window.self !== window.top;
+const hostDownloads = (async () => {
+  try {
+    return framed && window.claude && typeof window.claude.use === 'function'
+      ? await window.claude.use('downloads') : null;
+  } catch { return null; }
+})();
+const SAVE_ERRORS = {
+  declined: '保存を取りやめました。',
+  rate_limited: '少し待ってから、もう一度お試しください。',
+  host_unavailable: 'このアプリではファイルを保存できません。ブラウザかパソコンで開いて保存してください。',
+  too_large: 'ファイルが大きすぎて保存できませんでした。',
+};
+const NO_SAVE = 'この表示ではファイルを保存できません。下の設定JSONをコピーして使ってください。';
+
+// export / import dialog
+const dlg = $('dlg'), dlgText = $('dlg-text'), dlgMsg = $('dlg-msg'), dlgName = $('dlg-name'), dlgSave = $('dlg-save');
+let shownJson = '';
+function fillJson() {
+  shownJson = settingsJson(fileStem(dlgName.value));
+  dlgText.value = shownJson;
+}
+if (framed) {
+  dlgSave.textContent = 'モデルを保存（ZIP）';
+  $('dlg-save-note').textContent = 'いまの体型を、ボーンとテクスチャ入りの GLB ファイルとして保存します。' +
+    'GLB・陰色テクスチャ・設定JSONを1つのZIPにまとめます。';
+  hostDownloads.then((d) => {
+    if (d) return;
+    dlgSave.disabled = true;
+    $('dlg-save-note').textContent = NO_SAVE;
+  });
+}
+$('b-export').addEventListener('click', () => {
+  fillJson();
+  dlgMsg.textContent = '';
+  dlg.showModal();
+});
+dlgName.addEventListener('input', () => { if (dlgText.value === shownJson) fillJson(); });
+dlgSave.addEventListener('click', async () => {
+  const name = fileStem(dlgName.value);
+  dlgMsg.textContent = '';
+  try {
+    if (!framed) {
+      const url = URL.createObjectURL(new Blob([buildGlb(name)], { type: 'model/gltf-binary' }));
+      const a = Object.assign(document.createElement('a'), { href: url, download: name + '.glb' });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      dlgMsg.textContent = name + '.glb を保存しました。';
+      return;
+    }
+    const downloads = await hostDownloads;
+    if (!downloads) { dlgMsg.textContent = NO_SAVE; return; }
+    await downloads.save({ filename: name + '.zip', data: buildZip(name) });
+    dlgMsg.textContent = name + '.zip を保存しました。';
+  } catch (err) {
+    if (err && err.code) { dlgMsg.textContent = SAVE_ERRORS[err.code] || NO_SAVE; return; }
+    console.error(err);
+    dlgMsg.textContent = '保存できませんでした: ' + (err && err.message);
+  }
+});
+$('dlg-close').addEventListener('click', () => dlg.close());
+$('dlg-copy').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(dlgText.value);
+    dlgMsg.textContent = 'コピーしました。';
+  } catch {
+    dlgText.select();
+    dlgMsg.textContent = document.execCommand && document.execCommand('copy')
+      ? 'コピーしました。' : '選択しました。Ctrl+C（⌘C）でコピーしてください。';
+  }
+});
+$('dlg-load').addEventListener('click', () => {
+  try {
+    const d = JSON.parse(dlgText.value);
+    const params = d && typeof d.params === 'object' ? d.params : d;
+    if (!params || typeof params !== 'object') throw new Error('params がありません');
+    const known = Object.keys(params).filter((k) => k in shape.defaults);
+    setValues(params);
+    markPreset(null);
+    if (typeof d.name === 'string' && d.name.trim()) dlgName.value = fileStem(d.name);
+    dlgMsg.textContent = known.length + ' 個のパラメータを読み込みました。';
+  } catch (err) {
+    dlgMsg.textContent = 'JSONを読み取れません: ' + err.message;
+  }
+});
+
 function pressGroup(id, attr, fn) {
-  const group = document.getElementById(id);
+  const group = $(id);
   group.addEventListener('click', (ev) => {
     const b = ev.target.closest('button');
     if (!b) return;
@@ -451,21 +1158,25 @@ function pressGroup(id, attr, fn) {
 // ---------------------------------------------------------------- main
 let outline, wire, skeletonHelper;
 async function main() {
-  let glbBuffer, shadeSrc;
+  let glbBuffer, shadeBuffer;
   if (EMBED) {
     glbBuffer = b64ToBuffer(EMBED.glb);
-    shadeSrc = EMBED.shade;
+    shadeBuffer = b64ToBuffer(EMBED.shade.slice(EMBED.shade.indexOf(',') + 1));
   } else {
-    const res = await fetch(MODEL_URL);
-    if (!res.ok) throw new Error(MODEL_URL + ' を取得できません (' + res.status + ')');
-    glbBuffer = await res.arrayBuffer();
-    shadeSrc = SHADE_URL;
+    const get = async (url) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(url + ' を取得できません (' + res.status + ')');
+      return res.arrayBuffer();
+    };
+    [glbBuffer, shadeBuffer] = await Promise.all([get(MODEL_URL), get(SHADE_URL)]);
   }
-  const { glb, png } = splitGlb(glbBuffer);
+  const { glb, png, source: src } = splitGlb(glbBuffer);
+  source = src;
+  shadeBytes = new Uint8Array(shadeBuffer);
   const gltf = await new GLTFLoader().parseAsync(glb, '');
   const [baseTex, shadeTex] = await Promise.all([
     imageTexture(URL.createObjectURL(png), renderer),
-    imageTexture(shadeSrc, renderer),
+    imageTexture(URL.createObjectURL(new Blob([shadeBytes], { type: 'image/png' })), renderer),
   ]);
   toonUniforms.map.value = baseTex;
   toonUniforms.shadeMap.value = shadeTex;
@@ -475,6 +1186,8 @@ async function main() {
     if (o.isSkinnedMesh) body = o;
     if (o.isBone) bones[o.name] = o;
   });
+  root = gltf.scene;
+  shape = initShape(body);
   body.material = toonMaterial;
   body.frustumCulled = false;
   outline = new THREE.SkinnedMesh(body.geometry, outlineMaterial);
@@ -486,39 +1199,64 @@ async function main() {
   wire.frustumCulled = false;
   wire.visible = false;
   body.parent.add(outline, wire);
-  scene.add(gltf.scene);
-  skeletonHelper = new THREE.SkeletonHelper(gltf.scene);
+  scene.add(root);
+  skeletonHelper = new THREE.SkeletonHelper(root);
   skeletonHelper.material.depthTest = false;
   skeletonHelper.visible = false;
   scene.add(skeletonHelper);
 
-  const info = body.userData || {};
-  const height = info.height_m || 1.5, head = info.head_height_m || 0.29;
-  buildRuler(height, head);
   const fmt = new Intl.NumberFormat('ja-JP');
-  document.getElementById('s-height').textContent = Math.round(height * 100) + ' cm';
-  document.getElementById('s-heads').textContent = (info.heads || 5) + '頭身';
-  document.getElementById('s-tris').textContent = fmt.format(body.geometry.index.count / 3) + ' 三角形';
-  document.getElementById('s-verts').textContent = fmt.format(body.geometry.attributes.position.count);
-  document.getElementById('s-bones').textContent = body.skeleton.bones.length + ' 本';
-
-  setPose('rest', true);
+  $('s-tris').textContent = fmt.format(body.geometry.index.count / 3);
+  if (shape) {
+    buildShapeUi();
+    applyShape();
+  } else {
+    // a model without shape data (for example one already baked by build_sotai.py --preset)
+    const info = body.userData || {};
+    const height = info.height_m || 1.5, head = info.head_height_m || 0.29;
+    $('s-height').textContent = Math.round(height * 100) + ' cm';
+    $('s-heads').textContent = (height / head).toFixed(1) + ' 頭身';
+    frameFor(height);
+    buildRuler(height, head, 0.22 * height / 1.5);
+    setPose('rest', true);
+  }
   goView('quarter', true);
   statusEl.remove();
 
   pressGroup('g-view', 'view', (v) => goView(v));
-  pressGroup('g-proj', 'proj', setProjection);
   pressGroup('g-pose', 'pose', (p) => setPose(p));
-  const bind = (id, fn) => { const el = document.getElementById(id); el.addEventListener('change', () => fn(el.checked)); fn(el.checked); };
+  const bind = (id, fn) => { const el = $(id); el.addEventListener('change', () => fn(el.checked)); fn(el.checked); };
   bind('c-outline', (v) => { outline.visible = v; });
   bind('c-ruler', (v) => { ruler.visible = v; });
   bind('c-wire', (v) => { wire.visible = v; });
   bind('c-bones', (v) => { skeletonHelper.visible = v; });
+  bind('c-ortho', (v) => setProjection(v ? 'ortho' : 'persp'));
   bind('c-follow', (v) => { followLight = v; });
   controls.addEventListener('start', () => {
     camAnim = null;
     for (const o of document.querySelectorAll('#g-view button')) o.setAttribute('aria-pressed', 'false');
   });
+  // small scripting / test surface
+  window.sotai = {
+    setValues,
+    get values() { return shape ? { ...shape.values } : null; },
+    get stats() { return shape ? { ...shape.stats, spreadDeg } : null; },
+    // rest-pose vertex positions in metres (before the arm swing)
+    restPositions() {
+      const k = root.scale.x, y0 = root.position.y;
+      return Array.from(shape.rest, (v, i) => v * k + (i % 3 === 1 ? y0 : 0));
+    },
+    // largest angle (degrees) between the current normals and the ones stored in the file
+    // the current body as a rigged GLB / as the ZIP a hosted page saves (Uint8Array)
+    bakeGlb: (name) => buildGlb(fileStem(name)),
+    bakeZip: (name) => buildZip(fileStem(name)),
+    normalDeviation() {
+      const N = shape.body.geometry.attributes.normal.array, B = shape.baseNormal;
+      let worst = 1;
+      for (let i = 0; i < N.length; i += 3) worst = Math.min(worst, N[i] * B[i] + N[i + 1] * B[i + 1] + N[i + 2] * B[i + 2]);
+      return THREE.MathUtils.radToDeg(Math.acos(Math.min(1, worst)));
+    },
+  };
   window.sotaiReady = true;
 }
 

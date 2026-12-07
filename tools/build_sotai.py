@@ -12,11 +12,16 @@ Internally the mesh is built in "px space, Y up" and converted to metres on
 export (glTF convention: +Y up, +Z front, 1 unit = 1 m).
 
 Outputs (see main()):
-    models/sotai5.glb          rigged + textured model
+    models/sotai5.glb          rigged + textured model, every shape parameter as a shape key
     models/sotai5.obj/.mtl     static mesh
     models/sotai5_base.png     base colour texture (lit colours)
     models/sotai5_shade.png    shade colour texture (for 2-tone toon shading)
+    models/<name>.glb          a reshaped character: --preset FILE / --set KEY=VALUE
+                               (parameters and fields live in shape_params.py)
 """
+import argparse
+import base64
+import hashlib
 import io
 import json
 import math
@@ -27,6 +32,9 @@ from math import cos, pi, sin
 
 import numpy as np
 from PIL import Image
+from PIL.PngImagePlugin import PngInfo
+
+import shape_params as SP
 
 # --------------------------------------------------------------------------
 # reference space
@@ -64,6 +72,7 @@ class Mesh:
     def __init__(self):
         self.pos = []      # np.array(3) px-space
         self.label = []    # skinning label per vertex (tuple)
+        self.aux = []      # optional dict per vertex (data for the shape parameters)
         self.faces = []    # list of vertex-index lists (3 or 4)
         self.ftag = []     # paint tag per face
         self.fuv = []      # per face: list of (u, v) chart-local coords per corner
@@ -72,13 +81,14 @@ class Mesh:
         self.chart_names = []
 
     # -- vertices / faces
-    def v(self, p, label):
+    def v(self, p, label, aux=None):
         self.pos.append(np.asarray(p, float))
         self.label.append(label)
+        self.aux.append(aux)
         return len(self.pos) - 1
 
-    def ring(self, pts, label):
-        return [self.v(p, label) for p in pts]
+    def ring(self, pts, label, aux=None):
+        return [self.v(p, label, aux) for p in pts]
 
     def face(self, idx, tag, uv, chart):
         self.faces.append(list(idx))
@@ -157,12 +167,12 @@ class Mesh:
                           [uv(i, k), uv(i, k + 1), uv(i + 1, k + 1), uv(i + 1, k)], chart)
         return chart
 
-    def cap(self, ring, tag, name, label, offset=None):
+    def cap(self, ring, tag, name, label, offset=None, aux=None):
         """close a ring with a centre fan"""
         c = np.mean([self.pos[v] for v in ring], axis=0)
         if offset is not None:
             c = c + np.asarray(offset, float)
-        pole = self.v(c, label)
+        pole = self.v(c, label, aux)
         return self.disk(pole, [ring], tag, name)
 
     # -- finishing --------------------------------------------------------
@@ -171,6 +181,7 @@ class Mesh:
         remap = {old: new for new, old in enumerate(used)}
         self.pos = [self.pos[o] for o in used]
         self.label = [self.label[o] for o in used]
+        self.aux = [self.aux[o] for o in used]
         self.faces = [[remap[v] for v in f] for f in self.faces]
 
     def orient(self, verbose=True):
@@ -268,13 +279,17 @@ class Mesh:
                 inc.setdefault(v, []).append(fi)
         cosc = cos(math.radians(crease_deg))
         out = {}
+        self.cmembers = {}      # (fi, corner) -> faces averaged into that corner's normal
         for fi, f in enumerate(self.faces):
             for j, v in enumerate(f):
                 n = np.zeros(3)
+                members = []
                 for g in inc[v]:
                     if np.dot(fn[fi], fn[g]) >= cosc:
                         n += fn[g] * fa[g]
+                        members.append(g)
                 out[(fi, j)] = n / (np.linalg.norm(n) + 1e-12)
+                self.cmembers[(fi, j)] = members
         self.fnormal = fn
         return out
 
@@ -599,15 +614,16 @@ def build():
     # ---- head ------------------------------------------------------------------
     hrows = [m.ring(torso_ring_pts(st), ('head',)) for st in HEAD]
     m.tube(hrows, 'head', 'head', seam=8)
-    m.disk(m.v(P(*HEAD_TOP), ('head',)), [hrows[0]], 'head', 'head_top')
-    m.disk(m.v(P(*HEAD_BOTTOM), ('head',)), [hrows[-1]], 'head', 'head_bottom')
+    m.disk(m.v(P(*HEAD_TOP), ('head',), {'probe': 'head_top'}), [hrows[0]], 'head', 'head_top')
+    m.disk(m.v(P(*HEAD_BOTTOM), ('head',), {'probe': 'chin'}), [hrows[-1]], 'head', 'head_bottom')
 
     # ---- ears --------------------------------------------------------------------
     for side in (+1, -1):
         S = 'L' if side > 0 else 'R'
         cx, cy, cz = EAR['c']
         L, ry, rz = EAR['length'], EAR['ry'], EAR['rz']
-        pole = m.v(P(side * (cx + L), cy - 2.4, cz), ('head',))
+        ear = {'ear': side}
+        pole = m.v(P(side * (cx + L), cy - 2.4, cz), ('head',), ear)
         rows = []
         for t_, fac, x_ in ((0.97, 0.45, None), (0.87, 0.74, None), (0.66, 0.93, None), (0.0, 1.0, None),
                             (0.0, 0.8, cx - 12.0)):
@@ -618,9 +634,9 @@ def build():
                 yy = sgnpow(cos(a), 0.72) * ry * fac          # squared-off lobe
                 zz = sgnpow(sin(a), 0.72) * rz * fac
                 ring.append(P(side * x, cy - yy - 2.4 * t_ ** 2, cz + zz))
-            rows.append(m.ring(ring, ('head',)))
+            rows.append(m.ring(ring, ('head',), ear))
         m.disk(pole, rows, 'ear', 'ear' + S)
-        m.cap(rows[-1], 'cap', 'ear_base' + S, ('head',))
+        m.cap(rows[-1], 'cap', 'ear_base' + S, ('head',), aux=ear)
 
     # ---- bust -----------------------------------------------------------------------
     for side in (+1, -1):
@@ -646,6 +662,8 @@ def build():
             z = cz + (zf - cz) * (1 - (xs / aa) ** pf) ** (1 / pf) - b['embed']
             rim.append(P(side * x, y, z))
         rows = []
+        cen = np.mean(rim, axis=0)
+        # aux: 'flat' is where the vertex sits when the dome is pressed flat (bust_size = 0)
         for r in (0.3, 0.56, 0.78, 0.93, 1.0):
             ring = []
             for k in range(nseg):
@@ -654,15 +672,16 @@ def build():
                 qa, qb = (lerp(1.8, 2.25, u), lerp(2.0, 1.0, u)) if u >= 0 else (lerp(1.8, 1.3, -u), lerp(2.0, 3.5, -u))
                 h = (1 - r ** qa) ** (1 / qb)
                 bulge = b['bulge'] * max(0.0, sin(a)) ** 1.5 * 4 * r * (1 - r)
-                ring.append(foot + (rim[k] - foot) * r + nvec * H * h + np.array([side * bulge, 0, 0]))
-            rows.append(m.ring(ring, ('bust',)))
+                flat = foot + (rim[k] - foot) * r
+                ring.append(m.v(flat + nvec * H * h + np.array([side * bulge, 0, 0]), ('bust',),
+                                {'bust': side, 'centre': cen, 'flat': flat}))
+            rows.append(ring)
         skirt = []
-        cen = np.mean(rim, axis=0)
         for k in range(nseg):
             skirt.append(lerp(rim[k], cen, 0.25) - nvec * b['skirt'])
-        rows.append(m.ring(skirt, ('bust',)))
-        m.disk(m.v(A, ('bust',)), rows, 'bust' + S, 'bust' + S)
-        m.cap(rows[-1], 'cap', 'bust_base' + S, ('bust',))
+        rows.append(m.ring(skirt, ('bust',), {'bust': side, 'centre': cen}))
+        m.disk(m.v(A, ('bust',), {'bust': side, 'centre': cen, 'flat': foot}), rows, 'bust' + S, 'bust' + S)
+        m.cap(rows[-1], 'cap', 'bust_base' + S, ('bust',), aux={'bust': side, 'centre': cen})
 
     m.compact()
     m.orient()
@@ -1011,13 +1030,19 @@ def bake_textures(m, atlas_uv, scale, size=2048):
 # --------------------------------------------------------------------------
 # final vertex buffers
 # --------------------------------------------------------------------------
+def bone_world_px():
+    return {b[0]: P(*b[2]) for b in BONES}
+
+
 def make_buffers(m, atlas_uv, size):
     cn = m.corner_normals()
     J, W = skin(m)
     key_index = {}
-    pos, nrm, uv, jj, ww, src = [], [], [], [], [], []
+    pos, nrm, uv, jj, ww, src, members = [], [], [], [], [], [], []
     indices = []
+    tri_face = []
     for fi, cs in m.triangulate():
+        tri_face.append(fi)
         for c in cs:
             vid = m.faces[fi][c]
             n = cn[(fi, c)]
@@ -1031,26 +1056,150 @@ def make_buffers(m, atlas_uv, size):
                 jj.append(J[vid])
                 ww.append(W[vid])
                 src.append(vid)
+                members.append(m.cmembers[(fi, c)])
             indices.append(key_index[key])
-    return dict(position=np.array(pos, np.float32) * SCALE,
-                position_px=np.array(pos, np.float64),
-                normal=np.array(nrm, np.float32),
-                uv=np.array(uv, np.float32),
-                joints=np.array(jj, np.uint8),
-                weights=np.array(ww, np.float32),
-                indices=np.array(indices, np.uint32),
-                src=np.array(src, np.int32))
+    buf = dict(position=np.array(pos, np.float32) * SCALE,
+               position_px=np.array(pos, np.float64),
+               normal=np.array(nrm, np.float32),
+               uv=np.array(uv, np.float32),
+               joints=np.array(jj, np.uint8),
+               weights=np.array(ww, np.float32),
+               indices=np.array(indices, np.uint32),
+               src=np.array(src, np.int32),
+               members=members,                       # faces averaged into each vertex normal
+               tri_face=np.array(tri_face, np.uint16),  # polygon face of each output triangle
+               bones_px=np.array([P(*b[2]) for b in BONES]),
+               scale=SCALE)                           # metres per px
+    buf['info'] = body_info(m, np.array(m.pos), SCALE, 0.0)
+    return buf
 
 
-def bone_world_px():
-    return {b[0]: P(*b[2]) for b in BONES}
+def probes(m):
+    return {a['probe']: i for i, a in enumerate(m.aux) if a and 'probe' in a}
+
+
+def body_info(m, pos, scale, spread_deg):
+    pr = probes(m)
+    height = (pos[:, 1].max() - pos[:, 1].min()) * scale
+    head = (pos[pr['head_top'], 1] - pos[pr['chin'], 1]) * scale
+    return {'height_m': round(float(height), 4), 'head_height_m': round(float(head), 4),
+            'heads': round(float(height / head), 2), 'arm_spread_deg': round(float(spread_deg), 2)}
+
+
+def vertex_normals(m, pos, members):
+    """normals of a reshaped body; every vertex averages the same faces as in the default model"""
+    fv = np.zeros((len(m.faces), 3))
+    for fi, f in enumerate(m.faces):
+        p = pos[f]
+        fv[fi] = np.cross(p, np.roll(p, -1, axis=0)).sum(axis=0)       # Newell: area-weighted normal
+    n = np.array([fv[g].sum(axis=0) for g in members])
+    return (n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-12)).astype(np.float32)
+
+
+# --------------------------------------------------------------------------
+# shape parameters (see shape_params.py)
+# --------------------------------------------------------------------------
+def shape_context(m):
+    J4, W4 = skin(m)
+    nv = len(m.pos)
+    Wd = np.zeros((nv, len(BONES)))
+    for j in range(4):
+        np.add.at(Wd, (np.arange(nv), J4[:, j]), W4[:, j])
+    edges = sorted({(min(a, b), max(a, b)) for f in m.faces for a, b in zip(f, f[1:] + f[:1])})
+    pos = np.array(m.pos)
+    aux = [a or {} for a in m.aux]
+    flat, centre = pos.copy(), pos.copy()
+    for i, a in enumerate(aux):
+        if 'bust' in a:
+            centre[i] = a['centre']
+            flat[i] = a.get('flat', pos[i])
+    ys = [s[0] for s in LEG]
+    ex, ey, ez = EAR['c']
+    return SP.Context(
+        pos, Wd, np.array([P(*b[2]) for b in BONES]), [b[0] for b in BONES],
+        [lab[0] for lab in m.label], edges, FLOOR_YPX,
+        leg_xc=lambda y: np.interp(y, ys, [s[2] for s in LEG]),
+        leg_cz=lambda y: np.interp(y, ys, [(s[4] + s[5]) / 2 for s in LEG]),
+        torso_cz=lambda y: np.interp(y, _TY[::-1], [t[4] for t in TORSO][::-1]),
+        ear=[a.get('ear', 0) for a in aux], ear_centre=P(ex - 6.0, ey, ez),   # a point inside the head
+        bust=['bust' in a for a in aux], bust_flat=flat, bust_centre=centre)
+
+
+def reshape(m, buf, values=None, warn=print):
+    """apply shape parameters; returns a new buffer dict (the default one is not modified)"""
+    sh = buf['shape']
+    v = SP.resolve(values, warn)
+    pos, bones, deg = SP.apply(sh['ctx'], sh['fields'], sh['coef'], v)
+    ground = np.array([0.0, pos[:, 1].min(), 0.0])
+    pos, bones = pos - ground, bones - ground                   # feet back on the floor
+    scale = v['height'] / pos[:, 1].max()
+    out = dict(buf)
+    out['position_px'] = pos[buf['src']]
+    out['position'] = (out['position_px'] * scale).astype(np.float32)
+    out['normal'] = vertex_normals(m, pos, buf['members'])
+    out['bones_px'] = bones
+    out['scale'] = scale
+    out['info'] = body_info(m, pos, scale, deg)
+    out['values'] = v
+    return out
+
+
+def load_presets(folder):
+    """presets/*.json -> [{'name', 'label', 'params'}], sorted by their 'order'"""
+    out = []
+    if not os.path.isdir(folder):
+        return out
+    for fn in sorted(os.listdir(folder)):
+        if fn.endswith('.json'):
+            with open(os.path.join(folder, fn), encoding='utf-8') as f:
+                d = json.load(f)
+            name = d.get('name') or os.path.splitext(fn)[0]
+            params = {k: float(x) for k, x in d.get('params', {}).items() if k in SP.PARAM}
+            out.append((d.get('order', 100), name, {'name': name, 'label': d.get('label', name), 'params': params}))
+    return [x[2] for x in sorted(out, key=lambda t: t[:2])]
+
+
+def shape_extras(m, buf, presets=()):
+    """what the viewer needs to reshape the model: parameter list, per-target bone offsets"""
+    sh = buf['shape']
+    scale = buf['scale']
+    tindex = {k: i for i, k in enumerate(SP.FIELD_NAMES)}
+    params = []
+    for p in SP.PARAMS:
+        e = {'key': p.key, 'label': p.label, 'group': p.group, 'min': p.lo, 'max': p.hi,
+             'default': p.default, 'step': p.step, 'unit': p.unit}
+        if p.key in tindex:
+            e['target'] = tindex[p.key]
+        if p.key in SP.NEG_FIELDS:
+            e['target_neg'] = tindex[SP.NEG_FIELDS[p.key]]
+        params.append(e)
+    targets = []
+    for k in SP.FIELD_NAMES:
+        T = sh['fields'][k][1]
+        bones = {BONES[i][0]: [round(float(x) * scale, 6) for x in T[i]]
+                 for i in range(len(BONES)) if np.abs(T[i]).max() > 1e-9}
+        targets.append({'name': k, 'bones': bones, 'spread': sh['coef'][k]})
+    src = buf['src']
+    probe = {k: int(np.nonzero(src == vid)[0][0]) for k, vid in probes(m).items()}
+    # tri_face lets a viewer rebuild normals per polygon exactly as vertex_normals() does
+    return {'version': 1, 'params': params, 'targets': targets, 'spread_range': list(SP.SPREAD_RANGE),
+            'probe': probe, 'presets': list(presets),
+            'tri_face': base64.b64encode(buf['tri_face'].astype('<u2').tobytes()).decode('ascii')}
+
+
+def morph_targets(buf):
+    """[(name, per-vertex displacement in metres)] for the default model"""
+    sh = buf['shape']
+    return [(k, (sh['fields'][k][0][buf['src']] * buf['scale']).astype(np.float32)) for k in SP.FIELD_NAMES]
 
 
 # --------------------------------------------------------------------------
 # exporters
 # --------------------------------------------------------------------------
-def write_glb(path, buf, png_bytes, name='Sotai5'):
-    bw = bone_world_px()
+def write_glb(path, buf, png_bytes, name='Sotai5', morphs=None, extras=None):
+    """morphs: [(name, (nv, 3) float32 displacement)] exported as morph targets (shape keys)"""
+    scale = buf['scale']
+    bw = buf['bones_px']
     bin_parts = []
     views = []
     accessors = []
@@ -1084,35 +1233,59 @@ def write_glb(path, buf, png_bytes, name='Sotai5'):
     a_j = add_acc(buf['joints'], 5121, 'VEC4', 34962)
     a_w = add_acc(buf['weights'], 5126, 'VEC4', 34962)
     ibm = np.zeros((len(BONES), 4, 4), np.float32)
-    for i, b in enumerate(BONES):
+    for i in range(len(BONES)):
         mat = np.eye(4, dtype=np.float32)
-        mat[3, :3] = -bw[b[0]] * SCALE          # column-major: translation in last column
+        mat[3, :3] = -bw[i] * scale             # column-major: translation in last column
         ibm[i] = mat
     a_ibm = add_acc(ibm.reshape(-1, 16), 5126, 'MAT4')
     v_img = add_view(png_bytes)
 
+    targets, target_names = [], []
+    for tname, d in (morphs or []):
+        d = np.ascontiguousarray(d, np.float32)
+        acc = {'componentType': 5126, 'count': nv, 'type': 'VEC3',
+               'min': [float(x) for x in d.min(axis=0)], 'max': [float(x) for x in d.max(axis=0)]}
+        moved = np.nonzero(np.abs(d).max(axis=1) > 1e-7)[0]
+        if 0 < len(moved) < 0.7 * nv and nv < 65536:
+            # sparse accessor: only the vertices that move are stored
+            acc['sparse'] = {'count': int(len(moved)),
+                             'indices': {'bufferView': add_view(moved.astype(np.uint16).tobytes()),
+                                         'componentType': 5123},
+                             'values': {'bufferView': add_view(d[moved].tobytes())}}
+        else:
+            acc['bufferView'] = add_view(d.tobytes(), 34962)
+        accessors.append(acc)
+        targets.append({'POSITION': len(accessors) - 1})
+        target_names.append(tname)
+
     nodes = []
     for i, (nm, parent, _) in enumerate(BONES):
-        t = bw[nm] - (bw[parent] if parent else np.zeros(3))
-        nodes.append({'name': nm, 'translation': [float(x) for x in t * SCALE]})
+        t = bw[i] - (bw[BONE_INDEX[parent]] if parent else np.zeros(3))
+        nodes.append({'name': nm, 'translation': [float(x) for x in t * scale]})
     for i, (nm, parent, _) in enumerate(BONES):
         if parent:
             nodes[BONE_INDEX[parent]].setdefault('children', []).append(i)
     mesh_node = len(nodes)
-    nodes.append({'name': name + '_Body', 'mesh': 0, 'skin': 0,
-                  'extras': {'height_m': HEIGHT_M, 'heads': 5,
-                             'head_height_m': round(143.0 * SCALE, 4)}})
+    info = buf['info']
+    node_extras = {'height_m': info['height_m'], 'heads': info['heads'], 'head_height_m': info['head_height_m']}
+    node_extras.update(extras or {})
+    nodes.append({'name': name + '_Body', 'mesh': 0, 'skin': 0, 'extras': node_extras})
     root = len(nodes)
     nodes.append({'name': name + '_Armature', 'children': [BONE_INDEX['Hips']]})
+    prim = {'attributes': {'POSITION': a_pos, 'NORMAL': a_nrm, 'TEXCOORD_0': a_uv,
+                           'JOINTS_0': a_j, 'WEIGHTS_0': a_w},
+            'indices': a_idx, 'material': 0, 'mode': 4}
+    mesh = {'name': name + '_Body', 'primitives': [prim]}
+    if targets:
+        prim['targets'] = targets
+        mesh['weights'] = [0.0] * len(targets)
+        mesh['extras'] = {'targetNames': target_names}
     gltf = {
         'asset': {'version': '2.0', 'generator': '3danimator tools/build_sotai.py'},
         'scene': 0,
         'scenes': [{'name': name, 'nodes': [root, mesh_node]}],
         'nodes': nodes,
-        'meshes': [{'name': name + '_Body', 'primitives': [{
-            'attributes': {'POSITION': a_pos, 'NORMAL': a_nrm, 'TEXCOORD_0': a_uv,
-                           'JOINTS_0': a_j, 'WEIGHTS_0': a_w},
-            'indices': a_idx, 'material': 0, 'mode': 4}]}],
+        'meshes': [mesh],
         'skins': [{'name': name + '_Rig', 'joints': list(range(len(BONES))),
                    'skeleton': BONE_INDEX['Hips'], 'inverseBindMatrices': a_ibm}],
         'materials': [{'name': 'SotaiSkin', 'pbrMetallicRoughness': {
@@ -1124,7 +1297,7 @@ def write_glb(path, buf, png_bytes, name='Sotai5'):
         'bufferViews': views,
         'buffers': [{'byteLength': sum(len(b) for b in bin_parts)}],
     }
-    js = json.dumps(gltf, separators=(',', ':')).encode()
+    js = json.dumps(gltf, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
     js += b' ' * ((-len(js)) % 4)
     blob = b''.join(bin_parts)
     total = 12 + 8 + len(js) + 8 + len(blob)
@@ -1141,7 +1314,7 @@ def write_obj(path, buf, texname):
     with open(os.path.splitext(path)[0] + '.mtl', 'w') as f:
         f.write(f'newmtl SotaiSkin\nKa 1 1 1\nKd 1 1 1\nKs 0 0 0\nillum 1\nmap_Kd {texname}\n')
     with open(path, 'w') as f:
-        f.write(f'# 5-heads sotai base body (metres, Y up, facing +Z)\nmtllib {base}.mtl\no Sotai5\n')
+        f.write(f'# sotai base body (metres, Y up, facing +Z)\nmtllib {base}.mtl\no {base}\n')
         for p in buf['position']:
             f.write('v %.5f %.5f %.5f\n' % tuple(p))
         for t in buf['uv']:
@@ -1154,35 +1327,140 @@ def write_obj(path, buf, texname):
             f.write(f'f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}\n')
 
 
-def png_bytes(arr):
+def png_bytes(arr, key=None):
     bio = io.BytesIO()
-    Image.fromarray(arr).save(bio, format='PNG', optimize=True)
+    meta = None
+    if key:
+        meta = PngInfo()
+        meta.add_text(TEXTURE_KEY, key)
+    Image.fromarray(arr).save(bio, format='PNG', optimize=True, pnginfo=meta)
     return bio.getvalue()
 
 
-def generate(size=2048, verbose=True):
+# --------------------------------------------------------------------------
+# build
+# --------------------------------------------------------------------------
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+MODELS = os.path.join(ROOT, 'models')
+TEXTURE_KEY = 'sotai_key'
+TEXTURE_FILES = ('sotai5_base.png', 'sotai5_shade.png')
+
+
+def texture_key(size):
+    """textures only depend on this file, so its hash tells whether baked ones are still valid"""
+    with open(os.path.abspath(__file__), 'rb') as f:
+        return hashlib.sha1(f.read() + str(size).encode()).hexdigest()[:16]
+
+
+def cached_textures(folder, key):
+    out = []
+    for fn in TEXTURE_FILES:
+        path = os.path.join(folder, fn)
+        if not os.path.exists(path):
+            return None
+        with Image.open(path) as im:
+            if getattr(im, 'text', {}).get(TEXTURE_KEY) != key:
+                return None
+            out.append(np.asarray(im.convert('RGB')))
+    return out
+
+
+def generate(size=2048, verbose=True, cache=MODELS):
+    """build the default model.  Returns (mesh, buffers, lit texture, shade texture).
+    Baking the textures is the slow part; up-to-date ones in `cache` are reused."""
     m = build()
     atlas_uv, scale = pack_atlas(m, size)
-    lit, shd, mask = bake_textures(m, atlas_uv, scale, size)
+    tex = cached_textures(cache, texture_key(size)) if cache else None
+    if tex is None:
+        lit, shd, mask = bake_textures(m, atlas_uv, scale, size)
+    else:
+        lit, shd = tex
     buf = make_buffers(m, atlas_uv, size)
+    ctx = shape_context(m)
+    fields = SP.build_fields(ctx)
+    buf['shape'] = {'ctx': ctx, 'fields': fields, 'coef': SP.spread_coefficients(ctx, fields)}
     if verbose:
         ntri = len(buf['indices']) // 3
         print(f'  vertices {len(m.pos)} (split {len(buf["position"])}), faces {len(m.faces)}, triangles {ntri}')
-        print(f'  atlas density {scale:.2f} texel/px, coverage {mask.mean() * 100:.0f}%')
+        print(f'  atlas density {scale:.2f} texel/px, textures {"reused" if tex else "baked"}')
     return m, buf, lit, shd
 
 
-def main():
-    root = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
-    out = os.path.join(root, 'models')
-    os.makedirs(out, exist_ok=True)
-    print('building sotai5 ...')
+def parse_sets(pairs):
+    out = {}
+    for item in pairs or []:
+        k, sep, v = item.partition('=')
+        if not sep:
+            raise SystemExit(f'--set expects KEY=VALUE, got {item!r}')
+        out[k.strip()] = float(v)
+    return out
+
+
+def read_preset(path):
+    with open(path, encoding='utf-8') as f:
+        d = json.load(f)
+    params = d.get('params', d)
+    return d.get('name') or os.path.splitext(os.path.basename(path))[0], \
+        {k: v for k, v in params.items() if isinstance(v, (int, float))}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        description='Build the sotai base body.  Without options the default model is written to models/ '
+                    '(with every shape parameter as a shape key).  With --preset / --set a reshaped '
+                    'character is written to models/<name>.glb.')
+    ap.add_argument('--preset', metavar='FILE', help='JSON file with {"name": ..., "params": {...}}')
+    ap.add_argument('--set', metavar='KEY=VALUE', action='append', help='override one parameter (repeatable)')
+    ap.add_argument('--name', help='output name for a reshaped character')
+    ap.add_argument('--out', metavar='DIR', default=MODELS, help='output folder (default: models/)')
+    ap.add_argument('--obj', action='store_true', help='also write an OBJ of a reshaped character')
+    ap.add_argument('--list-params', action='store_true', help='print the shape parameters and exit')
+    a = ap.parse_args(argv)
+
+    if a.list_params:
+        print(f'{"key":<17}{"default":>8}{"min":>7}{"max":>7}  label')
+        for p in SP.PARAMS:
+            print(f'{p.key:<17}{p.default:>8g}{p.lo:>7g}{p.hi:>7g}  {p.group} / {p.label}'
+                  + (f' ({p.unit})' if p.unit else ''))
+        return 0
+
+    values, name = {}, a.name
+    if a.preset:
+        pname, values = read_preset(a.preset)
+        name = name or pname
+    values.update(parse_sets(a.set))
+    custom = bool(a.preset or a.set)
+    if custom and (not name or name == 'sotai5'):
+        raise SystemExit('give the character a name with --name (sotai5 is the default model)')
+
+    os.makedirs(a.out, exist_ok=True)
+    print(f'building {name if custom else "sotai5"} ...')
     m, buf, lit, shd = generate()
-    Image.fromarray(lit).save(os.path.join(out, 'sotai5_base.png'), optimize=True)
-    Image.fromarray(shd).save(os.path.join(out, 'sotai5_shade.png'), optimize=True)
-    write_glb(os.path.join(out, 'sotai5.glb'), buf, png_bytes(lit))
-    write_obj(os.path.join(out, 'sotai5.obj'), buf, 'sotai5_base.png')
-    print('wrote', out)
+    key = texture_key(lit.shape[0])
+    if custom:
+        out = reshape(m, buf, values)
+        changed = {k: v for k, v in out['values'].items() if v != SP.PARAM[k].default}
+        write_glb(os.path.join(a.out, name + '.glb'), out, png_bytes(lit), name=name,
+                  extras={'sotai_params': changed})
+        if a.obj:
+            tex = os.path.join(a.out, TEXTURE_FILES[0])
+            if not os.path.exists(tex):
+                with open(tex, 'wb') as f:
+                    f.write(png_bytes(lit, key))
+            write_obj(os.path.join(a.out, name + '.obj'), out, TEXTURE_FILES[0])
+        i = out['info']
+        print(f'  height {i["height_m"]:.2f} m, {i["heads"]:.1f} heads, arms swung out {i["arm_spread_deg"]:.1f} deg')
+        print('wrote', os.path.join(a.out, name + '.glb'))
+    else:
+        for fn, arr in zip(TEXTURE_FILES, (lit, shd)):
+            with open(os.path.join(a.out, fn), 'wb') as f:
+                f.write(png_bytes(arr, key))
+        presets = load_presets(os.path.join(ROOT, 'presets'))
+        write_glb(os.path.join(a.out, 'sotai5.glb'), buf, png_bytes(lit),
+                  morphs=morph_targets(buf), extras={'sotai': shape_extras(m, buf, presets)})
+        write_obj(os.path.join(a.out, 'sotai5.obj'), buf, TEXTURE_FILES[0])
+        print(f'  {len(SP.FIELD_NAMES)} shape keys, {len(presets)} presets')
+        print('wrote', a.out)
     return 0 if m.nonmanifold == 0 else 1
 
 
