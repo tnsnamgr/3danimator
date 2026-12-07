@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5頭身素体モデル</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* layout: a control rail beside a full-height 3D stage; the rail drops under the stage on phones */
+:root {
+  --stage: #f4f7f9;
+  --panel: #ffffff;
+  --ink: #1c2a3b;
+  --muted: #5b6d82;
+  --rule: #d6dfe7;
+  --accent: #4a50a8;
+  --accent-ink: #ffffff;
+  --display: "M PLUS Rounded 1c", "Hiragino Maru Gothic ProN", "Yu Gothic", sans-serif;
+  --body: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --stage: #141b24;
+    --panel: #1b2430;
+    --ink: #e7eef5;
+    --muted: #97a8ba;
+    --rule: #2d3a4a;
+    --accent: #9ea4f2;
+    --accent-ink: #141b24;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --stage: #141b24;
+  --panel: #1b2430;
+  --ink: #e7eef5;
+  --muted: #97a8ba;
+  --rule: #2d3a4a;
+  --accent: #9ea4f2;
+  --accent-ink: #141b24;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--stage);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 14px;
+  line-height: 1.5;
+  display: grid;
+  grid-template-columns: 296px minmax(0, 1fr);
+}
+#rail {
+  background: var(--panel);
+  border-right: 1px solid var(--rule);
+  padding: 20px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow-y: auto;
+}
+h1 {
+  font-family: var(--display);
+  font-weight: 800;
+  font-size: 23px;
+  line-height: 1.25;
+  margin: 0;
+  text-wrap: balance;
+}
+.lede { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+dl.spec {
+  margin: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font-variant-numeric: tabular-nums;
+}
+dl.spec dt { color: var(--muted); }
+dl.spec dd { margin: 0; text-align: right; font-weight: 500; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 6px; font-size: 12px; font-weight: 700; color: var(--muted); letter-spacing: 0.06em; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg button {
+  flex: 1 1 auto;
+  font: inherit;
+  font-weight: 500;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+.seg button:hover { border-color: var(--accent); }
+.seg button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.checks { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.checks label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+.checks label.wide { grid-column: 1 / -1; }
+.checks input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hint { margin: auto 0 0; color: var(--muted); font-size: 12px; }
+#stage { position: relative; min-height: 0; overflow: hidden; }
+#stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+#labels { position: absolute; inset: 0; pointer-events: none; }
+#labels span {
+  position: absolute;
+  transform: translate(-140%, -50%);
+  font-family: var(--display);
+  font-size: 13px;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+#status {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  max-width: min(420px, 80%); text-align: center; color: var(--muted);
+}
+@media (max-width: 760px) {
+  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 56%) minmax(0, 44%); }
+  #stage { order: -1; }
+  #rail { border-right: 0; border-top: 1px solid var(--rule); padding: 14px 16px; gap: 14px; }
+  h1 { font-size: 19px; }
+  .hint { margin-top: 0; }
+}
+</style>
+</head>
+<body>
+<aside id="rail">
+  <header>
+    <h1>5頭身素体モデル</h1>
+    <p class="lede">下半身がむっちりとした5頭身の素体。関節・ガイド線入りテクスチャとボーン付き。</p>
+  </header>
+  <dl class="spec">
+    <dt>身長</dt><dd id="s-height">150 cm</dd>
+    <dt>頭身</dt><dd id="s-heads">5頭身</dd>
+    <dt>ポリゴン</dt><dd id="s-tris">–</dd>
+    <dt>頂点</dt><dd id="s-verts">–</dd>
+    <dt>ボーン</dt><dd id="s-bones">–</dd>
+  </dl>
+  <fieldset>
+    <legend>視点</legend>
+    <div class="seg" id="g-view">
+      <button type="button" data-view="front" aria-pressed="false">正面</button>
+      <button type="button" data-view="quarter" aria-pressed="true">斜め</button>
+      <button type="button" data-view="side" aria-pressed="false">側面</button>
+      <button type="button" data-view="back" aria-pressed="false">背面</button>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>投影</legend>
+    <div class="seg" id="g-proj">
+      <button type="button" data-proj="persp" aria-pressed="true">透視</button>
+      <button type="button" data-proj="ortho" aria-pressed="false">平行（三面図向き）</button>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>ポーズ</legend>
+    <div class="seg" id="g-pose">
+      <button type="button" data-pose="rest" aria-pressed="true">素立ち</button>
+      <button type="button" data-pose="tpose" aria-pressed="false">Tポーズ</button>
+      <button type="button" data-pose="walk" aria-pressed="false">歩き</button>
+      <button type="button" data-pose="sit" aria-pressed="false">座り</button>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend>表示</legend>
+    <div class="checks">
+      <label><input type="checkbox" id="c-outline" checked> 輪郭線</label>
+      <label><input type="checkbox" id="c-ruler" checked> 頭身ゲージ</label>
+      <label><input type="checkbox" id="c-wire"> ワイヤー</label>
+      <label><input type="checkbox" id="c-bones"> ボーン</label>
+      <label class="wide"><input type="checkbox" id="c-follow"> 光をカメラに追従</label>
+    </div>
+  </fieldset>
+  <p class="hint">ドラッグで回転、ホイール／ピンチで拡大、右ドラッグで移動。</p>
+</aside>
+<main id="stage">
+  <div id="labels" aria-hidden="true"></div>
+  <p id="status">モデルを読み込んでいます…</p>
+</main>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const EMBED = window.SOTAI_EMBED || null;     // set by tools/make_standalone.py
+const MODEL_URL = '../models/sotai5.glb';
+const SHADE_URL = '../models/sotai5_shade.png';
+const stage = document.getElementById('stage');
+const statusEl = document.getElementById('status');
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------------------------------------------------------------- loading
+function b64ToBuffer(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out.buffer;
+}
+
+// Pull the embedded base-colour PNG out of the GLB and hand GLTFLoader a
+// texture-free copy, so the image is decoded through an <img> element.
+function splitGlb(buffer) {
+  const dv = new DataView(buffer);
+  if (dv.getUint32(0, true) !== 0x46546c67) throw new Error('GLBファイルではありません');
+  const jsonLen = dv.getUint32(12, true);
+  const json = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 20, jsonLen)));
+  const binStart = 20 + jsonLen + 8;
+  const binLen = dv.getUint32(20 + jsonLen, true);
+  const bin = new Uint8Array(buffer, binStart, binLen);
+  let png = null;
+  if (json.images && json.images.length) {
+    const view = json.bufferViews[json.images[0].bufferView];
+    png = new Blob([bin.slice(view.byteOffset || 0, (view.byteOffset || 0) + view.byteLength)], { type: 'image/png' });
+  }
+  delete json.images; delete json.textures; delete json.samplers;
+  for (const m of json.materials || []) if (m.pbrMetallicRoughness) delete m.pbrMetallicRoughness.baseColorTexture;
+  let js = new TextEncoder().encode(JSON.stringify(json));
+  const pad = (4 - (js.length % 4)) % 4;
+  const out = new Uint8Array(12 + 8 + js.length + pad + 8 + binLen);
+  const odv = new DataView(out.buffer);
+  odv.setUint32(0, 0x46546c67, true); odv.setUint32(4, 2, true); odv.setUint32(8, out.length, true);
+  odv.setUint32(12, js.length + pad, true); odv.setUint32(16, 0x4e4f534a, true);
+  out.set(js, 20); out.fill(0x20, 20 + js.length, 20 + js.length + pad);
+  const b0 = 20 + js.length + pad;
+  odv.setUint32(b0, binLen, true); odv.setUint32(b0 + 4, 0x004e4942, true);
+  out.set(bin, b0 + 8);
+  return { glb: out.buffer, png };
+}
+
+async function imageTexture(src, renderer) {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const tex = new THREE.Texture(img);
+  tex.flipY = false;
+  tex.colorSpace = THREE.NoColorSpace;      // palette values are used as-is
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// ---------------------------------------------------------------- materials
+const toonUniforms = {
+  map: { value: null },
+  shadeMap: { value: null },
+  lightDir: { value: new THREE.Vector3(0, 0.1, 1).normalize() },
+};
+const toonMaterial = new THREE.ShaderMaterial({
+  uniforms: toonUniforms,
+  vertexShader: /* glsl */`
+    #include <common>
+    #include <skinning_pars_vertex>
+    varying vec2 vUv;
+    varying vec3 vNormalW;
+    void main() {
+      vUv = uv;
+      #include <beginnormal_vertex>
+      #include <skinbase_vertex>
+      #include <skinnormal_vertex>
+      #include <begin_vertex>
+      #include <skinning_vertex>
+      vNormalW = normalize(mat3(modelMatrix) * objectNormal);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.0);
+    }`,
+  fragmentShader: /* glsl */`
+    uniform sampler2D map;
+    uniform sampler2D shadeMap;
+    uniform vec3 lightDir;
+    varying vec2 vUv;
+    varying vec3 vNormalW;
+    void main() {
+      float ndl = dot(normalize(vNormalW), lightDir);
+      float lit = smoothstep(-0.13, -0.11, ndl);          // two tones, hard edge
+      gl_FragColor = vec4(mix(texture2D(shadeMap, vUv).rgb, texture2D(map, vUv).rgb, lit), 1.0);
+    }`,
+});
+const outlineMaterial = new THREE.ShaderMaterial({
+  side: THREE.BackSide,
+  uniforms: { width: { value: 0.0022 }, color: { value: new THREE.Color(0x6f777a) } },
+  vertexShader: /* glsl */`
+    #include <common>
+    #include <skinning_pars_vertex>
+    uniform float width;
+    void main() {
+      #include <beginnormal_vertex>
+      #include <skinbase_vertex>
+      #include <skinnormal_vertex>
+      #include <begin_vertex>
+      #include <skinning_vertex>
+      transformed += normalize(objectNormal) * width;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(transformed, 1.0);
+    }`,
+  fragmentShader: /* glsl */`
+    uniform vec3 color;
+    void main() { gl_FragColor = vec4(color, 1.0); }`,
+});
+
+// ---------------------------------------------------------------- scene
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const TARGET = new THREE.Vector3(0, 0.75, 0);
+const persp = new THREE.PerspectiveCamera(26, 1, 0.05, 50);
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 50);
+let camera = persp;
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(TARGET);
+controls.enableDamping = !reduceMotion;
+controls.minDistance = 0.8;
+controls.maxDistance = 9;
+const VIEW_DIST = 4.2;
+const VIEWS = {            // azimuth (deg, 0 = front), elevation (deg)
+  front: [0, 0], quarter: [32, 6], side: [90, 0], back: [180, 0],
+};
+
+const rulerMaterial = new THREE.LineBasicMaterial({ color: 0x4a50a8 });
+function stageColor() {
+  const css = getComputedStyle(document.documentElement);
+  scene.background = new THREE.Color(css.getPropertyValue('--stage').trim() || '#f4f7f9');
+  rulerMaterial.color.set(css.getPropertyValue('--accent').trim() || '#4a50a8');
+}
+stageColor();
+new MutationObserver(stageColor).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', stageColor);
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  persp.aspect = w / h;
+  persp.updateProjectionMatrix();
+  syncOrtho();
+}
+function syncOrtho() {
+  const w = stage.clientWidth, h = stage.clientHeight || 1;
+  const dist = camera.position.distanceTo(controls.target);
+  const halfH = Math.tan(THREE.MathUtils.degToRad(persp.fov / 2)) * dist;
+  ortho.top = halfH; ortho.bottom = -halfH;
+  ortho.left = -halfH * w / h; ortho.right = halfH * w / h;
+  ortho.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage);
+
+let camAnim = null;
+function goView(name, instant) {
+  const [az, el] = VIEWS[name];
+  const a = THREE.MathUtils.degToRad(az), e = THREE.MathUtils.degToRad(el);
+  const to = new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e))
+    .multiplyScalar(VIEW_DIST).add(TARGET);
+  if (instant || reduceMotion) {
+    camera.position.copy(to); controls.target.copy(TARGET); camAnim = null;
+  } else {
+    camAnim = { from: camera.position.clone(), to, tFrom: controls.target.clone(), t: 0 };
+  }
+}
+function setProjection(kind) {
+  const next = kind === 'ortho' ? ortho : persp;
+  if (next === camera) return;
+  next.position.copy(camera.position);
+  next.quaternion.copy(camera.quaternion);
+  camera = next;
+  controls.object = camera;
+  syncOrtho();
+}
+
+// ---------------------------------------------------------------- poses
+const POSES = {
+  rest: {},
+  tpose: { LeftUpperArm: [[0, 0, 1], 80], RightUpperArm: [[0, 0, 1], -80],
+           LeftLowerArm: [[0, 0, 1], 12], RightLowerArm: [[0, 0, 1], -12] },
+  walk: { LeftUpperLeg: [[1, 0, 0], -32], LeftLowerLeg: [[1, 0, 0], 28],
+          RightUpperLeg: [[1, 0, 0], 22], RightLowerLeg: [[1, 0, 0], 36],
+          LeftUpperArm: [[1, 0, 0], 30], RightUpperArm: [[1, 0, 0], -30],
+          LeftLowerArm: [[1, 0, 0], -25], RightLowerArm: [[1, 0, 0], -45],
+          Spine: [[0, 1, 0], 6], Head: [[0, 1, 0], -8] },
+  sit: { LeftUpperLeg: [[1, 0, 0], -85], RightUpperLeg: [[1, 0, 0], -85],
+         LeftLowerLeg: [[1, 0, 0], 85], RightLowerLeg: [[1, 0, 0], 85],
+         LeftUpperArm: [[0, 0, 1], 25], RightUpperArm: [[0, 0, 1], -25],
+         Neck: [[1, 0, 0], 10] },
+};
+const bones = {};
+const poseTarget = {};
+function setPose(name, instant) {
+  const p = POSES[name];
+  for (const [bn, bone] of Object.entries(bones)) {
+    const q = new THREE.Quaternion();
+    if (p[bn]) q.setFromAxisAngle(new THREE.Vector3(...p[bn][0]).normalize(), THREE.MathUtils.degToRad(p[bn][1]));
+    poseTarget[bn] = q;
+    if (instant || reduceMotion) bone.quaternion.copy(q);
+  }
+}
+
+// ---------------------------------------------------------------- helpers
+const labelsEl = document.getElementById('labels');
+const ruler = new THREE.Group();
+const rulerMarks = [];
+function buildRuler(height, head) {
+  const x = -0.47;
+  const pts = [];
+  pts.push(x, height, 0, x, height - head * 5, 0);
+  for (let i = 0; i <= 5; i++) { const y = height - head * i; pts.push(x - 0.03, y, 0, x + 0.03, y, 0); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  ruler.add(new THREE.LineSegments(g, rulerMaterial));
+  for (let i = 0; i < 5; i++) {
+    const el = document.createElement('span');
+    el.textContent = String(i + 1);
+    labelsEl.append(el);
+    rulerMarks.push({ el, pos: new THREE.Vector3(x - 0.03, height - head * (i + 0.5), 0) });
+  }
+  scene.add(ruler);
+}
+const tmp = new THREE.Vector3();
+function placeLabels() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  for (const m of rulerMarks) {
+    tmp.copy(m.pos).applyMatrix4(ruler.matrixWorld).project(camera);
+    const visible = ruler.visible && tmp.z < 1;
+    m.el.style.display = visible ? '' : 'none';
+    m.el.style.left = ((tmp.x * 0.5 + 0.5) * w) + 'px';
+    m.el.style.top = ((-tmp.y * 0.5 + 0.5) * h) + 'px';
+  }
+}
+
+function pressGroup(id, attr, fn) {
+  const group = document.getElementById(id);
+  group.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    for (const o of group.querySelectorAll('button')) o.setAttribute('aria-pressed', String(o === b));
+    fn(b.dataset[attr]);
+  });
+}
+
+// ---------------------------------------------------------------- main
+let outline, wire, skeletonHelper;
+async function main() {
+  let glbBuffer, shadeSrc;
+  if (EMBED) {
+    glbBuffer = b64ToBuffer(EMBED.glb);
+    shadeSrc = EMBED.shade;
+  } else {
+    const res = await fetch(MODEL_URL);
+    if (!res.ok) throw new Error(MODEL_URL + ' を取得できません (' + res.status + ')');
+    glbBuffer = await res.arrayBuffer();
+    shadeSrc = SHADE_URL;
+  }
+  const { glb, png } = splitGlb(glbBuffer);
+  const gltf = await new GLTFLoader().parseAsync(glb, '');
+  const [baseTex, shadeTex] = await Promise.all([
+    imageTexture(URL.createObjectURL(png), renderer),
+    imageTexture(shadeSrc, renderer),
+  ]);
+  toonUniforms.map.value = baseTex;
+  toonUniforms.shadeMap.value = shadeTex;
+
+  let body = null;
+  gltf.scene.traverse((o) => {
+    if (o.isSkinnedMesh) body = o;
+    if (o.isBone) bones[o.name] = o;
+  });
+  body.material = toonMaterial;
+  body.frustumCulled = false;
+  outline = new THREE.SkinnedMesh(body.geometry, outlineMaterial);
+  outline.bind(body.skeleton, body.bindMatrix);
+  outline.frustumCulled = false;
+  wire = new THREE.SkinnedMesh(body.geometry, new THREE.MeshBasicMaterial({
+    color: 0x24304a, wireframe: true, transparent: true, opacity: 0.55 }));
+  wire.bind(body.skeleton, body.bindMatrix);
+  wire.frustumCulled = false;
+  wire.visible = false;
+  body.parent.add(outline, wire);
+  scene.add(gltf.scene);
+  skeletonHelper = new THREE.SkeletonHelper(gltf.scene);
+  skeletonHelper.material.depthTest = false;
+  skeletonHelper.visible = false;
+  scene.add(skeletonHelper);
+
+  const info = body.userData || {};
+  const height = info.height_m || 1.5, head = info.head_height_m || 0.29;
+  buildRuler(height, head);
+  const fmt = new Intl.NumberFormat('ja-JP');
+  document.getElementById('s-height').textContent = Math.round(height * 100) + ' cm';
+  document.getElementById('s-heads').textContent = (info.heads || 5) + '頭身';
+  document.getElementById('s-tris').textContent = fmt.format(body.geometry.index.count / 3) + ' 三角形';
+  document.getElementById('s-verts').textContent = fmt.format(body.geometry.attributes.position.count);
+  document.getElementById('s-bones').textContent = body.skeleton.bones.length + ' 本';
+
+  setPose('rest', true);
+  goView('quarter', true);
+  statusEl.remove();
+
+  pressGroup('g-view', 'view', (v) => goView(v));
+  pressGroup('g-proj', 'proj', setProjection);
+  pressGroup('g-pose', 'pose', (p) => setPose(p));
+  const bind = (id, fn) => { const el = document.getElementById(id); el.addEventListener('change', () => fn(el.checked)); fn(el.checked); };
+  bind('c-outline', (v) => { outline.visible = v; });
+  bind('c-ruler', (v) => { ruler.visible = v; });
+  bind('c-wire', (v) => { wire.visible = v; });
+  bind('c-bones', (v) => { skeletonHelper.visible = v; });
+  bind('c-follow', (v) => { followLight = v; });
+  controls.addEventListener('start', () => {
+    camAnim = null;
+    for (const o of document.querySelectorAll('#g-view button')) o.setAttribute('aria-pressed', 'false');
+  });
+  window.sotaiReady = true;
+}
+
+let followLight = false;
+const fixedLight = new THREE.Vector3(0, 0.1, 1).normalize();
+const clock = new THREE.Clock();
+function frame() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (camAnim) {
+    camAnim.t = Math.min(1, camAnim.t + dt / 0.45);
+    const k = camAnim.t * camAnim.t * (3 - 2 * camAnim.t);
+    // swing around the target instead of cutting through the model
+    const a = camAnim.from.clone().sub(camAnim.tFrom), b = camAnim.to.clone().sub(TARGET);
+    const r = THREE.MathUtils.lerp(a.length(), b.length(), k);
+    const dir = a.normalize().lerp(b.normalize(), k);
+    if (dir.lengthSq() < 1e-4) dir.set(1, 0, 0);
+    camera.position.copy(dir.normalize().multiplyScalar(r)).add(TARGET);
+    controls.target.lerpVectors(camAnim.tFrom, TARGET, k);
+    if (camAnim.t >= 1) camAnim = null;
+  }
+  for (const [bn, bone] of Object.entries(bones)) {
+    if (poseTarget[bn]) bone.quaternion.slerp(poseTarget[bn], 1 - Math.exp(-dt * 9));
+  }
+  controls.update();
+  if (camera === ortho) syncOrtho();
+  // keep the head-count gauge at the model's screen-left from every angle
+  ruler.rotation.y = Math.atan2(camera.position.x - controls.target.x, camera.position.z - controls.target.z);
+  if (followLight) {
+    toonUniforms.lightDir.value.copy(camera.position).sub(controls.target).normalize();
+    toonUniforms.lightDir.value.y += 0.1;
+    toonUniforms.lightDir.value.normalize();
+  } else {
+    toonUniforms.lightDir.value.copy(fixedLight);
+  }
+  renderer.render(scene, camera);
+  placeLabels();
+  requestAnimationFrame(frame);
+}
+
+resize();
+main().then(() => requestAnimationFrame(frame)).catch((err) => {
+  console.error(err);
+  statusEl.textContent = 'モデルを読み込めませんでした。リポジトリのルートで「python3 -m http.server」を実行し、' +
+    'http://localhost:8000/viewer/ を開いてください。（' + err.message + '）';
+});
+</script>
+</body>
+</html>
