@@ -241,6 +241,7 @@ dialog .row span { color: var(--muted); font-size: 12px; margin-right: auto; }
     <div class="seg" id="g-pose" role="group" aria-label="ポーズ">
       <button type="button" data-pose="rest" aria-pressed="true">素立ち</button>
       <button type="button" data-pose="tpose" aria-pressed="false">Tポーズ</button>
+      <button type="button" data-pose="wide" aria-pressed="false">足開き</button>
       <button type="button" data-pose="walk" aria-pressed="false">歩き</button>
       <button type="button" data-pose="sit" aria-pressed="false">座り</button>
     </div>
@@ -445,6 +446,8 @@ function resize() {
   persp.aspect = w / h;
   persp.updateProjectionMatrix();
   syncOrtho();
+  // a layout change that moves the bar over the figure (wrapping, phone <-> desktop) needs a new framing
+  if (root && Math.abs(barInset() - framing.inset) > 0.04) { frameFor(framing.height); reframe(); }
 }
 function syncOrtho() {
   const w = stage.clientWidth, h = stage.clientHeight || 1;
@@ -458,9 +461,14 @@ new ResizeObserver(resize).observe(stage);
 
 // Frame a figure of the given height in the part of the stage below the floating bar.
 const VIEW_FILL = 2 * Math.tan(rad(13)) * 2.8;      // world height seen at the default distance, per unit of body height
+const framing = { inset: 0, height: 1.5 };
+function barInset() {                 // share of the stage the bar covers
+  return Math.min(($('bar').offsetHeight + 20) / (stage.clientHeight || 1), 0.4);
+}
 function frameFor(height) {
-  const h = stage.clientHeight || 1;
-  const inset = Math.min(($('bar').offsetHeight + 20) / h, 0.4);     // share of the stage the bar covers
+  const inset = barInset();
+  framing.inset = inset;
+  framing.height = height;
   const visible = VIEW_FILL * height / (1 - 0.75 * inset);
   viewDist = visible / (2 * Math.tan(rad(13)));
   TARGET.set(0, height / 2 + 0.375 * inset * visible, 0);
@@ -497,6 +505,10 @@ const POSES = {
   rest: {},
   tpose: { LeftUpperArm: [[0, 0, 1], 80], RightUpperArm: [[0, 0, 1], -80],
            LeftLowerArm: [[0, 0, 1], 12], RightLowerArm: [[0, 0, 1], -12] },
+  // legs apart: the feet turn back flat and the arms clear the thighs
+  wide: { LeftUpperLeg: [[0, 0, 1], 24], RightUpperLeg: [[0, 0, 1], -24],
+          LeftFoot: [[0, 0, 1], -24], RightFoot: [[0, 0, 1], 24],
+          LeftUpperArm: [[0, 0, 1], 30], RightUpperArm: [[0, 0, 1], -30] },
   walk: { LeftUpperLeg: [[1, 0, 0], -32], LeftLowerLeg: [[1, 0, 0], 28],
           RightUpperLeg: [[1, 0, 0], 22], RightLowerLeg: [[1, 0, 0], 36],
           LeftUpperArm: [[1, 0, 0], 30], RightUpperArm: [[1, 0, 0], -30],
@@ -507,11 +519,18 @@ const POSES = {
          LeftUpperArm: [[0, 0, 1], 25], RightUpperArm: [[0, 0, 1], -25],
          Neck: [[1, 0, 0], 10] },
 };
+const ARM_ANGLE = { tpose: 80, wide: 30 };   // poses that give the arm angle from the modelled rest pose
+const GROUNDED = new Set(['wide']);          // poses that keep the feet on the floor
 const bones = {};
 const poseTarget = {};
 let currentPose = 'rest';
 let spreadDeg = 0;          // how far the body shape swings the arms out of the modelled rest pose
+let hipsRestY = 0;          // height of the hips joint before a pose moves it
+const hipShift = { now: 0, target: 0 };
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
+function placeHips() {
+  if (bones.Hips) bones.Hips.position.y = hipsRestY + hipShift.now;
+}
 // The arm swing belongs to the rest pose, so a pose rotates on top of it: the upper arm gets
 // pose * swing, and bones further down are re-expressed in the swung frame.
 function setPose(name, instant) {
@@ -523,7 +542,7 @@ function setPose(name, instant) {
     const sign = arm && arm[1] === 'Left' ? 1 : -1;
     if (p[bn]) {
       let deg = p[bn][1];
-      if (name === 'tpose' && arm && arm[2] === 'UpperArm') deg = sign * Math.max(80 - spreadDeg, 0);
+      if (name in ARM_ANGLE && arm && arm[2] === 'UpperArm') deg = sign * Math.max(ARM_ANGLE[name] - spreadDeg, 0);
       q.setFromAxisAngle(new THREE.Vector3(...p[bn][0]).normalize(), rad(deg));
     }
     if (arm && spreadDeg) {
@@ -534,6 +553,20 @@ function setPose(name, instant) {
     poseTarget[bn] = q;
     if (instant || reduceMotion) bone.quaternion.copy(q);
   }
+  // spreading the legs lifts the ankles: lower the hips by what the lower ankle gained
+  let rise = 0;
+  if (GROUNDED.has(name)) {
+    rise = Infinity;
+    for (const side of ['Left', 'Right']) {
+      const knee = bones[side + 'LowerLeg'].position, foot = bones[side + 'Foot'].position;
+      const ankle = foot.clone().applyQuaternion(poseTarget[side + 'LowerLeg']).add(knee)
+        .applyQuaternion(poseTarget[side + 'UpperLeg']);
+      rise = Math.min(rise, ankle.y - (knee.y + foot.y));
+    }
+  }
+  hipShift.target = -rise;
+  if (instant || reduceMotion) hipShift.now = hipShift.target;
+  placeHips();
 }
 
 // ---------------------------------------------------------------- head-count gauge
@@ -736,6 +769,7 @@ function applyShape() {
           r.y + Tsum[j * 3 + 1] - (p < 0 ? 0 : Tsum[p * 3 + 1]),
           r.z + Tsum[j * 3 + 2] - (p < 0 ? 0 : Tsum[p * 3 + 2]));
   }
+  hipsRestY = bones.Hips.position.y;
   // where the skin ends up in the rest pose: used for normals and measurements
   let ymin = Infinity, ymax = -Infinity, xmax = 0;
   for (let i = 0; i < n; i++) {
@@ -1187,6 +1221,7 @@ async function main() {
     if (o.isBone) bones[o.name] = o;
   });
   root = gltf.scene;
+  hipsRestY = bones.Hips.position.y;
   shape = initShape(body);
   body.material = toonMaterial;
   body.frustumCulled = false;
@@ -1247,6 +1282,17 @@ async function main() {
       return Array.from(shape.rest, (v, i) => v * k + (i % 3 === 1 ? y0 : 0));
     },
     // largest angle (degrees) between the current normals and the ones stored in the file
+    // lowest point of the skin in the current pose, in metres above the floor
+    lowestPoint() {
+      root.updateMatrixWorld(true);
+      body.skeleton.update();
+      const v = new THREE.Vector3();
+      let low = Infinity;
+      for (let i = 0; i < body.geometry.attributes.position.count; i++) {
+        low = Math.min(low, body.getVertexPosition(i, v).applyMatrix4(body.matrixWorld).y);
+      }
+      return low;
+    },
     // the current body as a rigged GLB / as the ZIP a hosted page saves (Uint8Array)
     bakeGlb: (name) => buildGlb(fileStem(name)),
     bakeZip: (name) => buildZip(fileStem(name)),
@@ -1277,9 +1323,12 @@ function frame() {
     controls.target.lerpVectors(camAnim.tFrom, TARGET, k);
     if (camAnim.t >= 1) camAnim = null;
   }
+  const ease = 1 - Math.exp(-dt * 9);
   for (const [bn, bone] of Object.entries(bones)) {
-    if (poseTarget[bn]) bone.quaternion.slerp(poseTarget[bn], 1 - Math.exp(-dt * 9));
+    if (poseTarget[bn]) bone.quaternion.slerp(poseTarget[bn], ease);
   }
+  hipShift.now += (hipShift.target - hipShift.now) * ease;
+  placeHips();
   controls.update();
   if (camera === ortho) syncOrtho();
   // keep the head-count gauge at the model's screen-left from every angle

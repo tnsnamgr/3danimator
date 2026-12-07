@@ -142,6 +142,10 @@ POSES = {
              'Spine': ((0, 1, 0), 6), 'Head': ((0, 1, 0), -8)},
     'tpose': {'LeftUpperArm': ((0, 0, 1), 80), 'RightUpperArm': ((0, 0, 1), -80),
               'LeftLowerArm': ((0, 0, 1), 12), 'RightLowerArm': ((0, 0, 1), -12)},
+    # legs apart: the feet turn back flat and the arms clear the thighs
+    'wide': {'LeftUpperLeg': ((0, 0, 1), 24), 'RightUpperLeg': ((0, 0, 1), -24),
+             'LeftFoot': ((0, 0, 1), -24), 'RightFoot': ((0, 0, 1), 24),
+             'LeftUpperArm': ((0, 0, 1), 30), 'RightUpperArm': ((0, 0, 1), -30)},
     'sit': {'LeftUpperLeg': ((1, 0, 0), -85), 'RightUpperLeg': ((1, 0, 0), -85),
             'LeftLowerLeg': ((1, 0, 0), 85), 'RightLowerLeg': ((1, 0, 0), 85),
             'LeftUpperArm': ((0, 0, 1), 25), 'RightUpperArm': ((0, 0, 1), -25),
@@ -211,7 +215,7 @@ def sheet(m, buf, lit, shd, presets, out, S=2, pose='rest'):
         b = B.reshape(m, buf, values, warn=None)
         rel = b['scale'] / B.SCALE                      # size relative to the default model
         b = dict(b, position_px=b['position_px'] * rel, bones_px=b['bones_px'] * rel)
-        pos, nrm = (b['position_px'], b['normal'].astype(float)) if pose == 'rest' else pose_mesh(b, pose_for(b, pose))
+        pos, nrm = (b['position_px'], b['normal'].astype(float)) if pose == 'rest' else posed(b, pose)
         img, _ = render(b, lit, shd, S, views=[('yaw', 0, 150), ('yaw', 40, 420)], pos=pos, nrm=nrm,
                         tri_ids=ids, size=1000)
         cells.append(img[:, :600 * S])
@@ -222,19 +226,26 @@ def sheet(m, buf, lit, shd, presets, out, S=2, pose='rest'):
     print('wrote', out)
 
 
-def pose_for(buf, name):
-    """The named pose; the T-pose allows for arms a reshaped body already holds out."""
+ARM_ANGLE = {'tpose': 80, 'wide': 30}     # poses that give the arm angle from the modelled rest pose
+GROUNDED = ('wide',)                      # poses that keep the feet on the floor
+
+
+def posed(buf, name):
+    """Vertex positions (px) and normals of the body in the named pose."""
     pose = dict(POSES[name])
-    out = buf['info'].get('arm_spread_deg', 0.0)
-    if name == 'tpose' and out:
+    out = buf['info'].get('arm_spread_deg', 0.0)      # a reshaped body may already hold its arms out
+    if name in ARM_ANGLE and out:
         for bone, sign in (('LeftUpperArm', 1), ('RightUpperArm', -1)):
-            pose[bone] = ((0, 0, 1), sign * (80 - out))
-    return pose
+            pose[bone] = ((0, 0, 1), sign * max(ARM_ANGLE[name] - out, 0))
+    pos, nrm = pose_mesh(buf, pose)
+    if name in GROUNDED:
+        pos[:, 1] += buf['position_px'][:, 1].min() - pos[:, 1].min()
+    return pos, nrm
 
 
 USAGE = """usage: preview.py [OUT.png] [options]
 
-  --pose rest|tpose|walk|sit   pose the skinned mesh
+  --pose rest|tpose|wide|walk|sit   pose the skinned mesh
   --turn                       also write OUT_turn.png (four oblique views)
   --ref IMAGE                  compare the silhouette with a reference sheet
   --scale N                    supersampling factor (default 2)
@@ -284,7 +295,7 @@ def main(argv):
     ids = tri_shell_ids(m, buf)
     pos = nrm = None
     if pose != 'rest':
-        pos, nrm = pose_mesh(buf, pose_for(buf, pose))
+        pos, nrm = posed(buf, pose)
     img, fg = render(buf, lit, shd, S, pos=pos, nrm=nrm, tri_ids=ids)
     Image.fromarray(img).save(out)
     print('wrote', out)
